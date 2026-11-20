@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline · Nếp Notes</title><link rel="stylesheet" href="/assets/css/style.css"></head>
+<body class="offline-page"><main class="offline-wrap"><a class="brand" href="/"><span class="brand-symbol">N</span><span>Nếp Notes</span></a><div class="offline-heading"><span class="eyebrow">OFFLINE MODE</span><h1>Your notes, even offline.</h1><p>These are the notes previously saved on this device. Password-protected notes are not stored offline.</p><button class="btn btn-primary" id="retryButton">Try reconnecting →</button></div><div id="offlineNotes" class="notes-grid"></div><p id="offlineEmpty">No notes available offline yet. Reconnect to load your notes first.</p></main><script src="/assets/js/offline-store.js"></script><script>
+const container=document.getElementById('offlineNotes');
+const user=localStorage.getItem('nep_last_user');
+document.getElementById('retryButton').addEventListener('click',()=>location.assign('/'));
+(async()=>{
+ if(!user||!window.OfflineNotes)return;
+ const notes=await OfflineNotes.get(user+':mine');
+ if(!notes.length)return;
+ document.getElementById('offlineEmpty').hidden=true;
+ for(const note of notes){
+  const article=document.createElement('article');article.className='note-card';
+  const date=document.createElement('small');date.className='card-date';date.textContent='Saved on this device';
+  const title=document.createElement('h3');title.textContent=note.title||'Untitled';
+  const text=document.createElement('p');text.className='card-preview';text.textContent=note.content||'No content';
+  article.append(date,title,text);container.append(article);
+ }
+})().catch(()=>{});
+</script></body></html>

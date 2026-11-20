@@ -1,0 +1,8 @@
+.env
+/vendor/
+/node_modules/
+/storage/mail/*
+!/storage/mail/.gitkeep
+/storage/uploads/*
+!/storage/uploads/.gitkeep
+.DS_Store

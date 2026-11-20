@@ -1,0 +1,435 @@
+'use strict';
+(() => {
+  const app = document.getElementById('notesApp');
+  if (!app) return;
+  const $ = (id) => document.getElementById(id);
+  const esc = (text) => String(text ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  const csrf = document.querySelector('meta[name="csrf-token"]').content;
+  const lockSvg='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>';
+  const pinSvg='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l-1 7 4 4v2H6v-2l4-4-1-7ZM12 16v6"/></svg>'; 
+  const uid = app.dataset.userId;
+  const view = app.dataset.view;
+  sessionStorage.setItem('nep_user', uid);
+  localStorage.setItem('nep_last_user', uid);
+  const state = {notes:[],labels:[],note:null,dirty:false,saving:false,timer:null,changes:0, socket:null, listing:0, currentDialog:null, reconnect:null};
+  let toastTimer;
+  const showToast = (message) => {
+    const node=$('toast'); node.textContent=message; node.classList.add('show');
+    clearTimeout(toastTimer); toastTimer=setTimeout(()=>node.classList.remove('show'),3600);
+  };
+  const request = async (action, payload={}, method='POST') => {
+    let url='/api/notes.php'; const options={method,credentials:'same-origin'};
+    if (method==='GET') {url += '?' + new URLSearchParams({...payload,action});}
+    else {
+      const fd = payload instanceof FormData ? payload : new FormData();
+      if (!(payload instanceof FormData)) Object.entries(payload).forEach(([key,val])=>fd.append(key,String(val)));
+      fd.append('action',action); fd.append('csrf',csrf); options.body=fd;
+    }
+    let response;
+    try {response=await fetch(url,options);} catch (err) {throw new Error('You seem to be offline. Check your connection.');}
+    let json; try{json=await response.json();}catch(_){throw new Error('Something went wrong. Please reload the page.');}
+    if(!response.ok){const error=new Error(json.error || 'Request failed.');error.status=response.status;error.details=json;throw error;}
+    return json;
+  };
+  const formatDate = (date) => date ? new Date(date.replace(' ','T')+'Z').toLocaleDateString(undefined,{month:'short',day:'numeric'}) : '';
+  const setSave = (text,mode='') => { $('saveIndicator').textContent=text; $('saveIndicator').dataset.status=mode; };
+  function mergeText(base,local,remote){
+    if(local===remote)return local;
+    if(local===base)return remote;
+    if(remote===base)return local;
+    const change=(from,to)=>{
+      let start=0,end=0;
+      while(start<from.length&&start<to.length&&from[start]===to[start])start++;
+      while(end<from.length-start&&end<to.length-start&&from[from.length-1-end]===to[to.length-1-end])end++;
+      return {start,end:from.length-end,value:to.slice(start,to.length-end)};
+    };
+    const a=change(base,local),b=change(base,remote);
+    const distinct=a.end<=b.start||b.end<=a.start;
+    if(!distinct || (a.start===b.start && a.end===b.end))return null;
+    const segments=[a,b].sort((x,y)=>y.start-x.start);
+    return segments.reduce((text,edit)=>text.slice(0,edit.start)+edit.value+text.slice(edit.end),base);
+  }
+
+
+  async function loadLabels(){
+    if(view==='shared')return;
+    try{
+      const result=await request('labels',{},'GET'); state.labels=result.labels;
+      const select=$('labelFilter'); const selected=select.value;
+      select.replaceChildren(new Option('All labels',''));
+      result.labels.forEach(label=>select.add(new Option(label.name,label.id)));
+      select.value=selected;
+    }catch(e){showToast(e.message);}
+  }
+  let loadTimer=0;
+  async function loadNotes(){
+    const seq=++state.listing;
+    const q=$('searchNotes').value.trim();
+    const label=$('labelFilter')?.value||'';
+    try{
+      const data=await request('list',{view,q,label},'GET');
+      if(seq!==state.listing)return;
+      state.notes=data.notes;
+      renderNotes();
+      $('offlineMessage').hidden=true;
+      if(!q&&!label&&window.OfflineNotes){
+        OfflineNotes.put(uid+':'+view,data.notes).catch(()=>{});
+      }
+    }catch(e){
+      if(seq!==state.listing)return;
+      $('offlineMessage').hidden=navigator.onLine;
+      if(window.OfflineNotes){
+        try{ state.notes=await OfflineNotes.get(uid+':'+view); renderNotes(); }
+        catch(_){showToast(e.message);}
+      } else showToast(e.message);
+    }
+  }
+  function renderNotes(){
+    const node=$('notesSection'); const empty=$('emptyNotes');
+    node.className='notes-grid' + (sessionStorage.getItem('nep_mode')==='list' ? ' list-mode' : '');
+    node.replaceChildren();
+    empty.hidden=state.notes.length>0;
+    state.notes.forEach(note=>{
+      const article=document.createElement('article');
+      article.className='note-card note-'+note.color+(note.locked&&!note.unlocked?' locked-card':'');
+      article.setAttribute('tabindex','0'); article.setAttribute('role','button');
+      article.setAttribute('aria-label','Open '+note.title);
+      const labelHtml=note.labels.map(l=>`<span class="note-label">${esc(l.name)}</span>`).join('');
+      article.innerHTML=`<div class="card-top"><span class="card-date">${esc(formatDate(note.updated_at))}</span><div class="card-indicators">${note.pinned?'<span title="Pinned">'+pinSvg+'</span>':''}${note.locked?'<span title="Locked">'+lockSvg+'</span>':''}${note.share_count>0||view==='shared'?'<span title="Shared">↗</span>':''}</div></div>
+        <h3>${esc(note.title || 'Untitled')}</h3><p class="card-preview">${esc(note.locked&&!note.unlocked?'This note is protected.':note.content)}</p>
+        ${note.image_count?`<div class="image-badge">▧ ${note.image_count} image${note.image_count>1?'s':''}</div>`:''}
+        ${labelHtml?`<div class="card-labels">${labelHtml}</div>`:''}
+        <div class="card-bottom">${view==='shared'?`<span>From ${esc(note.owner_name)}</span>`:`<span>${note.labels.length?esc(note.labels.map(l=>l.name).join(' · ')):'Note'}</span>`}<span>Open →</span></div>`;
+      article.addEventListener('click',()=>openNote(note.id));
+      article.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openNote(note.id);}});
+      node.append(article);
+    });
+  }
+  function setMode(mode){
+    sessionStorage.setItem('nep_mode',mode);
+    $('gridBtn').classList.toggle('active',mode==='grid');
+    $('listBtn').classList.toggle('active',mode==='list');
+    $('gridBtn').setAttribute('aria-pressed',String(mode==='grid'));
+    $('listBtn').setAttribute('aria-pressed',String(mode==='list'));
+    renderNotes();
+  }
+  $('gridBtn').addEventListener('click',()=>setMode('grid'));
+  $('listBtn').addEventListener('click',()=>setMode('list'));
+  setMode(sessionStorage.getItem('nep_mode')==='list'?'list':'grid');
+  $('searchNotes').addEventListener('input',()=>{clearTimeout(loadTimer);loadTimer=setTimeout(loadNotes,280);});
+  $('labelFilter')?.addEventListener('change',loadNotes);
+
+  function displayEditor(note){
+    state.note=note; state.dirty=false; state.changes=0;
+    $('editorTitle').value=note.title||''; $('editorContent').value=note.content||'';
+    $('editorTitle').readOnly=note.permission==='view'; $('editorContent').readOnly=note.permission==='view';
+    $('editorTitle').classList.toggle('read-only',note.permission==='view');
+    $('editorContent').classList.toggle('read-only',note.permission==='view');
+    $('editorImages').replaceChildren();
+    (note.images||[]).forEach(addImage);
+    $('noteUpdated').textContent=note.id?'Updated '+formatDate(note.updated_at):'New note';
+    $('editorHeading').textContent=note.permission==='view'?'VIEW ONLY':'YOUR NOTE';
+    $('imageInput').parentElement.hidden=note.permission==='view';
+    ['pinEditor','labelEditor','lockEditor','shareEditor','deleteEditor'].forEach(id=>{
+      $(id).hidden=note.permission!=='owner';
+    });
+    if(note.id) setSave('All changes saved','saved'); else setSave('Write to save','');
+    $('editorModal').hidden=false;
+    document.body.classList.add('modal-open');
+    if(!note.id)setTimeout(()=>$('editorTitle').focus(),30);
+    if(note.id) connectRealtime(note.id);
+  }
+  const blankNote = () => ({id:null,title:'',content:'',color:'cream',permission:'owner',version:0,images:[],locked:false,pinned:false,labels:[],shares:[]});
+  function createNote(){if(!navigator.onLine){showToast('Connect to the internet to write a new note.');return;}displayEditor(blankNote());}
+  $('newNoteBtn')?.addEventListener('click',createNote);
+  $('emptyNewBtn')?.addEventListener('click',createNote);
+  async function openNote(id){
+    if(!navigator.onLine){
+      const cached=state.notes.find(n=>Number(n.id)===Number(id));
+      if(!cached||cached.locked){showToast('This note is not available offline.');return;}
+      displayEditor({...cached,images:[],shares:[]});
+      setSave(cached.permission==='view'?'Offline · view only':'Offline · changes stay on this device','saving');
+      return;
+    }
+    try{
+      const data=await request('read',{id},'GET'); displayEditor(data.note);
+    }catch(error){
+      if(error.status===423) unlockNote(id); else showToast(error.message);
+    }
+  }
+  let needSave=0;
+  function editChanged(){
+    if(!state.note||state.note.permission==='view')return;
+    state.changes++;state.dirty=true;setSave('Writing...','saving');
+    clearTimeout(state.timer);state.timer=setTimeout(saveNow,550);
+  }
+  $('editorTitle').addEventListener('input',editChanged);
+  $('editorContent').addEventListener('input',editChanged);
+  async function saveNow(){
+    if(!state.note||!state.dirty||state.saving)return;
+    if(!navigator.onLine){
+      if(state.note.id && !state.note.locked && window.OfflineNotes){
+        const draft={id:state.note.id,version:state.note.version,baseTitle:state.note.title,baseContent:state.note.content,title:$('editorTitle').value,content:$('editorContent').value};
+        await OfflineNotes.saveDraft(uid,draft);
+        state.note.title=draft.title;state.note.content=draft.content;
+        state.dirty=false;setSave('Saved on this device · waiting for connection','saving');
+        state.notes=state.notes.map(n=>n.id===draft.id?{...n,...draft}:n);
+        renderNotes();
+        showToast('Changes saved locally. They will sync when you reconnect.');
+      }else{setSave('Connect to save a new note','error');}
+      return;
+    }
+    const note=state.note;
+    state.saving=true;
+    const currentChanges=state.changes;
+    const payload={title:$('editorTitle').value,content:$('editorContent').value};
+    try{
+      if(!note.id){
+        if(!payload.title.trim()&&!payload.content.trim()){state.dirty=false;setSave('Ready');return;}
+        const data=await request('create',payload);
+        note.id=data.id;note.version=data.version;
+        $('noteUpdated').textContent='New note';
+        connectRealtime(data.id);
+      }else{
+        try{
+          const data=await request('save',{...payload,id:note.id,version:note.version});
+          note.version=data.version;
+        }catch(error){
+          if(error.status!==409)throw error;
+          const latest=(await request('read',{id:note.id},'GET')).note;
+          const mergedTitle=mergeText(note.title,payload.title,latest.title);
+          const mergedContent=mergeText(note.content,payload.content,latest.content);
+          if(mergedTitle===null||mergedContent===null)throw error;
+          const merged=await request('save',{id:note.id,version:latest.version,title:mergedTitle,content:mergedContent});
+          note.version=merged.version;
+          payload.title=mergedTitle;payload.content=mergedContent;
+          if(currentChanges===state.changes){
+            $('editorTitle').value=mergedTitle;
+            $('editorContent').value=mergedContent;
+          }
+          showToast('Changes from both editors were merged.');
+        }
+      }
+      note.title=payload.title;note.content=payload.content;
+      if(currentChanges===state.changes){state.dirty=false;setSave('All changes saved','saved');}
+      await loadNotes();
+    }catch(e){
+      if(e.status===409)setSave('Conflict — copy your changes','error');
+      else setSave('Not saved. Please retry','error');
+      showToast(e.message);
+    }finally{
+      state.saving=false;
+      if(state.note===note&&state.dirty&&currentChanges!==state.changes){clearTimeout(state.timer);state.timer=setTimeout(saveNow,650);}
+    }
+  }
+  async function closeEditor(){
+    clearTimeout(state.timer);
+    if(state.saving){showToast('Please let this note finish saving.');return;}
+    if(state.dirty)await saveNow();
+    if(state.dirty){showToast('Changes were not saved. Copy your text or try again.');return;}
+    disconnectRealtime();
+    $('editorModal').hidden=true;
+    document.body.classList.remove('modal-open');state.note=null;
+  }
+  $('closeEditor').addEventListener('click',closeEditor);
+  $('editorModal').addEventListener('click',e=>{if(e.target===$('editorModal'))closeEditor();});
+
+  const modal=$('dialogModal');
+  function openDialog(title,html,callback){
+    state.currentDialog=callback;
+    $('dialogTitle').textContent=title; $('dialogBody').innerHTML=html;
+    modal.hidden=false;document.body.classList.add('modal-open');
+  }
+  function closeDialog(){modal.hidden=true;state.currentDialog=null;if($('editorModal').hidden)document.body.classList.remove('modal-open');}
+  $('closeDialog').addEventListener('click',closeDialog);
+  modal.addEventListener('click',e=>{if(e.target===modal)closeDialog();});
+  $('dialogBody').addEventListener('submit',async e=>{
+    e.preventDefault(); if(state.currentDialog)await state.currentDialog(e.target);
+  });
+  document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!modal.hidden)closeDialog();else if(!$('editorModal').hidden)closeEditor();}});
+  function dialogForm(inner,label='Confirm'){
+    return `<form class="form-stack dialog-form">${inner}<div class="dialog-buttons"><button type="button" class="btn btn-soft" id="cancelDialog">Cancel</button><button class="btn btn-primary" type="submit">${label}</button></div></form>`;
+  }
+  $('dialogBody').addEventListener('click',e=>{if(e.target.id==='cancelDialog')closeDialog();});
+  function field(form,name){return form.elements.namedItem(name)?.value||'';}
+  function ensureNote(){if(!state.note?.id){showToast('Write a title or some content first.');return false;}return true;}
+
+  function unlockNote(id){
+    openDialog('Unlock note',dialogForm('<p>This note is password protected. Enter its password to continue.</p><label>Note password<input name="password" type="password" required autofocus></label>','Unlock'), async form=>{
+      try{await request('unlock',{id,password:field(form,'password')});closeDialog();await loadNotes();await openNote(id);}
+      catch(e){showToast(e.message);}
+    });
+  }
+  $('pinEditor').addEventListener('click',async()=>{
+    if(!ensureNote())return;try{await request('pin',{id:state.note.id});state.note.pinned=!state.note.pinned;showToast(state.note.pinned?'Note pinned.':'Note unpinned.');loadNotes();}catch(e){showToast(e.message);}
+  });
+  $('deleteEditor').addEventListener('click',()=>{
+    if(!ensureNote())return;
+    openDialog('Delete this note?',dialogForm('<p>This action cannot be undone. Are you sure you want to delete this note?</p>','Delete note'),async()=>{
+      try{await request('delete',{id:state.note.id});state.dirty=false;closeDialog();await closeEditor();await loadNotes();showToast('Note deleted.');}catch(e){showToast(e.message);}
+    });
+  });
+  $('imageInput').addEventListener('change',async e=>{
+    if(!ensureNote())return;
+    const files=[...e.target.files];if(!files.length)return;
+    const fd=new FormData();fd.append('id',state.note.id);files.forEach(f=>fd.append('images[]',f));
+    try{await request('images_upload',fd);const data=await request('read',{id:state.note.id},'GET');state.note.images=data.note.images;$('editorImages').replaceChildren();data.note.images.forEach(addImage);await loadNotes();showToast('Images attached.');}catch(e){showToast(e.message);}
+    e.target.value='';
+  });
+  function addImage(img){
+    const wrap=document.createElement('div');wrap.className='image-thumb';
+    const picture=document.createElement('img');picture.src=img.url;picture.alt='Attached photo';picture.loading='lazy';wrap.append(picture);
+    if(state.note?.permission!=='view'){
+      const del=document.createElement('button');del.className='image-remove';del.title='Remove image';del.textContent='×';
+      del.addEventListener('click',async()=>{if(!confirm('Remove this image?'))return;try{await request('image_delete',{image_id:img.id});wrap.remove();showToast('Image removed.');loadNotes();}catch(e){showToast(e.message);}});
+      wrap.append(del);
+    }
+    $('editorImages').append(wrap);
+  }
+
+  async function showLabels(){
+    const labels=state.labels;
+    const html=`<div class="label-manager">${labels.length?labels.map(l=>`<div class="manage-label-row"><span># ${esc(l.name)}</span><div><button type="button" data-rename="${l.id}" title="Rename">Rename</button><button type="button" data-del="${l.id}" title="Delete">×</button></div></div>`).join(''):'<p>No labels yet.</p>'}</div>`;
+    openDialog('Manage labels',dialogForm(html+'<label>New label<input name="name" maxlength="70" required placeholder="e.g. School, Work, Ideas"></label>','Add label'),async form=>{
+      try{await request('label_create',{name:field(form,'name')});closeDialog();await loadLabels();loadNotes();showLabels();}catch(e){showToast(e.message);}
+    });
+  }
+  $('manageLabels')?.addEventListener('click',showLabels);
+  $('dialogBody').addEventListener('click',async e=>{
+    const rename=e.target.dataset.rename;const del=e.target.dataset.del;
+    if(rename){
+      const label=state.labels.find(l=>String(l.id)===rename);
+      const newName=prompt('New label name:',label?.name||'');
+      if(newName===null)return;
+      try{await request('label_rename',{label_id:rename,name:newName});await loadLabels();loadNotes();showLabels();}catch(err){showToast(err.message);}
+    }
+    if(del){
+      if(!confirm('Delete this label? Your notes will remain.'))return;
+      try{await request('label_delete',{label_id:del});await loadLabels();loadNotes();showLabels();}catch(err){showToast(err.message);}
+    }
+  });
+  $('labelEditor').addEventListener('click',async()=>{
+    if(!ensureNote())return;
+    try{
+      const data=await request('read',{id:state.note.id},'GET');
+      const attached=new Set(data.note.labels.map(l=>String(l.id)));
+      openDialog('Labels for this note',`<div class="form-stack">${state.labels.length?state.labels.map(l=>`<label class="checkline"><input type="checkbox" data-tag="${l.id}" ${attached.has(String(l.id))?'checked':''}><span>${esc(l.name)}</span></label>`).join(''):'<p>No labels yet. Use “Manage labels” to create one.</p>'}<button type="button" class="btn btn-soft" id="closeTagDialog">Done</button></div>`);
+    }catch(e){showToast(e.message);}
+  });
+  $('dialogBody').addEventListener('change',async e=>{
+    if(!e.target.dataset.tag||!state.note)return;
+    try{await request('label_attach',{id:state.note.id,label_id:e.target.dataset.tag,attach:e.target.checked?'1':'0'});loadNotes();}
+    catch(err){showToast(err.message);e.target.checked=!e.target.checked;}
+  });
+  $('dialogBody').addEventListener('click',e=>{if(e.target.id==='closeTagDialog')closeDialog();});
+
+  $('lockEditor').addEventListener('click',()=>{
+    if(!ensureNote())return;
+    const locked=state.note.locked;
+    const optionHtml=locked?'<label>Action<select name="mode"><option value="change">Change password</option><option value="disable">Turn off lock</option></select></label><label>Current password<input name="old_password" type="password" required></label>':'<input type="hidden" name="mode" value="enable">';
+    const fields='<div id="newLockFields"><label>New password<input type="password" name="password" minlength="8" maxlength="72"></label><label>Confirm password<input type="password" name="confirm" minlength="8" maxlength="72"></label></div>';
+    openDialog(locked?'Note password settings':'Lock this note',dialogForm('<p>Each note has its own password. A locked note needs a password before it can be opened, edited, or deleted.</p>'+optionHtml+fields,'Apply'),async form=>{
+      const payload={id:state.note.id,mode:field(form,'mode'),old_password:field(form,'old_password'),password:field(form,'password'),confirm:field(form,'confirm')};
+      try{await request('lock',payload);closeDialog();$('editorModal').hidden=true;document.body.classList.remove('modal-open');state.note=null;disconnectRealtime();loadNotes();showToast('Password settings updated.');}
+      catch(e){showToast(e.message);}
+    });
+    const selector=$('dialogBody').querySelector('[name="mode"]');
+    selector?.addEventListener('change',()=>{ $('dialogBody').querySelector('#newLockFields').hidden=selector.value==='disable'; });
+  });
+
+  async function showShares(){
+    if(!ensureNote())return;
+    try{
+      const data=await request('share_list',{id:state.note.id},'GET');
+      const rows=data.shares.map(s=>`<div class="manage-share-row"><div><strong>${esc(s.display_name)}</strong><small>${esc(s.email)} · ${esc(formatDate(s.created_at))}</small></div><div><select data-share-permission="${s.id}"><option value="view" ${s.permission==='view'?'selected':''}>Can view</option><option value="edit" ${s.permission==='edit'?'selected':''}>Can edit</option></select><button type="button" data-share-revoke="${s.id}" title="Remove access">×</button></div></div>`).join('');
+      openDialog('Share this note',dialogForm(`<p>Only registered users can open shared notes. You can change or remove access anytime.</p><div class="share-rows">${rows||'<p>Not shared with anyone yet.</p>'}</div><label>Email address<input type="email" name="email" placeholder="friend@example.com" required></label><label>Permission<select name="permission"><option value="view">Can view</option><option value="edit">Can edit</option></select></label>`,'Share note'),async form=>{
+        try{await request('share_add',{id:state.note.id,email:field(form,'email'),permission:field(form,'permission')});await loadNotes();showShares();showToast('Note shared.');}
+        catch(e){showToast(e.message);}
+      });
+    }catch(e){showToast(e.message);}
+  }
+  $('shareEditor').addEventListener('click',showShares);
+  $('dialogBody').addEventListener('change',async e=>{
+    const id=e.target.dataset.sharePermission;
+    if(!id||!state.note)return;
+    try{await request('share_update',{id:state.note.id,share_id:id,permission:e.target.value});showToast('Permission updated.');}
+    catch(err){showToast(err.message);showShares();}
+  });
+  $('dialogBody').addEventListener('click',async e=>{
+    const id=e.target.dataset.shareRevoke;
+    if(!id||!state.note)return;
+    if(!confirm('Remove access for this user?'))return;
+    try{await request('share_revoke',{id:state.note.id,share_id:id});await loadNotes();showShares();showToast('Access removed.');}
+    catch(err){showToast(err.message);}
+  });
+
+  async function notificationCheck(){
+    try{
+      const data=await request('notifications',{},'GET');
+      if(!data.notifications.length)return;
+      const holder=$('notifications');
+      holder.hidden=false;holder.innerHTML=`<span aria-hidden="true">●</span><span>${esc(data.notifications[0].message)} ${data.notifications.length>1?'('+data.notifications.length+' notifications)':''}</span><button type="button" id="markNotifications">Got it</button>`;
+      $('markNotifications').addEventListener('click',async()=>{await request('notifications_read');holder.hidden=true;});
+    }catch(_){}
+  }
+  function disconnectRealtime(){clearTimeout(state.reconnect);if(state.socket){state.socket.close();state.socket=null;}}
+  async function connectRealtime(noteId){
+    disconnectRealtime();
+    try{
+      const data=await request('ws_token',{id:noteId},'GET');
+      if(!data.enabled)return;
+      const ws=new WebSocket(data.url+'?token='+encodeURIComponent(data.token));state.socket=ws;
+      ws.onclose=()=>{if(state.socket!==ws)return;state.socket=null;clearTimeout(state.reconnect);if(state.note?.id===noteId&&navigator.onLine)state.reconnect=setTimeout(()=>connectRealtime(noteId),3000);};
+      ws.onmessage=async e=>{
+        let event;try{event=JSON.parse(e.data);}catch(_){return;}
+        if(event.note_id!==noteId)return;
+        if(event.type==='note_updated'&&event.by!==Number(uid)){
+          if(state.dirty){setSave('Someone else edited this note','error');showToast('A collaborator changed this note. Keep your draft safe before reloading.');}
+          else if(state.note?.id===noteId){
+            try{const res=await request('read',{id:noteId},'GET');if(!state.dirty)displayRefreshed(res.note);}catch(_){showToast('The note is no longer available.');}
+          }
+        }else if(event.type==='note_deleted'||event.type==='note_access_changed'||event.type==='revoke_user'){
+          if(event.type==='revoke_user' && Number(event.user_id)!==Number(uid))return;
+          showToast('Access to this note has changed. Please reopen it.');disconnectRealtime();
+          $('editorModal').hidden=true;document.body.classList.remove('modal-open');state.note=null;loadNotes();
+        }
+      };
+    }catch(_){}
+  }
+  function displayRefreshed(note){
+    state.note=note;$('editorTitle').value=note.title;$('editorContent').value=note.content;
+    setSave('Updated by collaborator','saved');loadNotes();
+  }
+  async function syncDrafts(){
+    if(!window.OfflineNotes)return;
+    const drafts=await OfflineNotes.drafts(uid);
+    if(!drafts.length)return;
+    let success=0;
+    for(const draft of drafts){
+      try{
+        await request('save',{id:draft.id,version:draft.version,title:draft.title,content:draft.content});
+        await OfflineNotes.removeDraft(uid,draft.id);
+        success++;
+      }catch(e){
+        if(e.status===409){
+          try{
+            const latest=(await request('read',{id:draft.id},'GET')).note;
+            const title=mergeText(draft.baseTitle,draft.title,latest.title);
+            const content=mergeText(draft.baseContent,draft.content,latest.content);
+            if(title===null||content===null)throw new Error('overlapping edits');
+            await request('save',{id:draft.id,version:latest.version,title,content});
+            await OfflineNotes.removeDraft(uid,draft.id);
+            success++;
+            continue;
+          }catch(_){showToast('Offline edits conflict with a newer note. Your local copy has been preserved.');}
+        }else showToast('Some offline changes could not sync yet.');
+      }
+    }
+    if(success)showToast(success+' offline note'+(success===1?'':'s')+' synchronized.');
+    await loadNotes();
+  }
+  window.addEventListener('online',()=>{syncDrafts().catch(()=>{});});
+  window.addEventListener('offline',()=>{ $('offlineMessage').hidden=false; });
+  loadLabels(); loadNotes();notificationCheck();
+  if(navigator.onLine)syncDrafts().catch(()=>{});
+})();

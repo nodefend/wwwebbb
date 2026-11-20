@@ -1,0 +1,50 @@
+NẾP NOTES — FUNCTIONAL ACCEPTANCE CHECKLIST
+
+1. Register with valid email, name and matching passwords; the user is signed in.
+2. A single-use activation email link removes the verification notice. The account works before verification.
+3. Login redirects to the note homepage. Logout ends the session. Protected pages require login.
+4. Password reset requires a valid emailed link and ends on manual login.
+5. Profile displays account details and an avatar.
+6. Editing the display name and uploading a valid avatar persists after refresh.
+7. Changing the account password requires the current password.
+8. Themes, font size and default note color persist across page reloads.
+9. List view displays all permitted notes.
+10. Grid view is the default display mode.
+11. Creating a note uses only the title and content inputs.
+12. The same editor is used for creating and modifying notes.
+13. Delete prompts for confirmation. Cancel keeps the note.
+14. Changes save without a Save button and survive refresh.
+15. Multiple valid images can be attached, and private images are access-controlled.
+16. Pinned notes appear before unpinned notes in pin time order.
+17. Search works while typing across titles and bodies.
+18. Labels can be listed, created, renamed and removed.
+19. A note can have zero, one or multiple labels.
+20. Label filtering works and deleting a label does not delete its notes.
+21. A note password can be enabled and disabled with the required verification.
+22. Locked notes cannot be read, edited, deleted or previewed without unlocking; password change checks the old value.
+23. Sharing uses registered emails, view/edit rights, multiple recipients, an inbox and access revocation.
+24. Two accounts can see edits after WebSocket messages. Test simultaneous edits and conflict protection.
+25. Layout, controls, errors, focus and feedback remain consistent across pages.
+26. Validate on 390px mobile, 768px tablet and 1440px desktop.
+27. Cached notes display offline and permitted local drafts synchronize after reconnection.
+28. The entire service is available on the configured public URL during grading.
+
+ADDITIONAL CRITICAL TESTS
+
+Rejected duplicate email; expired/used tokens; incorrect passwords; rejected
+image types; guessing another account's note ID; editing with view-only rights;
+revoking access while another editor is open; conflict with same-text edits;
+logout followed by another account signing in on the same browser; a new machine
+following README; SMTP, database and WebSocket availability in deployment.
+
+Full grading requires the actual rubric provided by the instructor, a working
+live deployment and a demo video showing every criterion. This checklist does
+not certify that all integration tests have been performed.
+
+EMAIL VERIFICATION / RESEND
+- Register: account is created and logged in; unverified banner is visible.
+- Local test: Resend email creates a new message in Email preview; Verify account hides banner.
+- SMTP: Resend email sends to the registered inbox; failed delivery does not revoke an earlier valid link.
+- Double-click Resend: second request within 60 seconds is rejected politely.
+- Verified account: resend is not available, invalid/expired/already-used token is rejected.
+- Production configuration: APP_ENV=production, MAIL_DRIVER=smtp, dev-inbox.php returns 404.

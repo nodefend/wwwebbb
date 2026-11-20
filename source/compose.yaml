@@ -1,0 +1,54 @@
+services:
+  db:
+    image: mysql:8.0
+    environment:
+      MYSQL_ROOT_PASSWORD: local_root_change_me
+      MYSQL_DATABASE: nep_notes
+      MYSQL_USER: nep_user
+      MYSQL_PASSWORD: local_note_change_me
+    volumes:
+      - db_data:/var/lib/mysql
+      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      retries: 20
+      start_period: 15s
+  app:
+    build: .
+    ports:
+      - "8080:80"
+    environment:
+      APP_URL: http://localhost:8080
+      DB_HOST: db
+      DB_NAME: nep_notes
+      DB_USER: nep_user
+      DB_PASSWORD: local_note_change_me
+      MAIL_DRIVER: ${MAIL_DRIVER:-log}
+      MAIL_FROM: ${MAIL_FROM:-}
+      SMTP_HOST: ${SMTP_HOST:-}
+      SMTP_PORT: ${SMTP_PORT:-587}
+      SMTP_USER: ${SMTP_USER:-}
+      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
+      SMTP_ENCRYPTION: ${SMTP_ENCRYPTION:-tls}
+      WS_INTERNAL_URL: http://realtime:3001
+      WS_PUBLIC_URL: ws://localhost:3001
+      WS_SHARED_SECRET: local-demo-only-change-before-deploy-38cf87b4
+    volumes:
+      - files_data:/var/www/html/storage
+    depends_on:
+      db:
+        condition: service_healthy
+      realtime:
+        condition: service_started
+  realtime:
+    build: ./websocket
+    ports:
+      - "3001:3001"
+    environment:
+      PORT: 3001
+      WS_SHARED_SECRET: local-demo-only-change-before-deploy-38cf87b4
+      WS_AUTH_URL: http://app/api/ws-authorize.php
+volumes:
+  db_data:
+  files_data:

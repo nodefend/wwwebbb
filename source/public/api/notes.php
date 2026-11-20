@@ -1,0 +1,223 @@
+<?php
+require dirname(__DIR__, 2) . '/app/notes.php';
+$u = api_user();
+$uid = (int)$u['id'];
+$action = (string)($_POST['action'] ?? $_GET['action'] ?? 'list');
+if (is_post()) validate_csrf();
+elseif (!in_array($action, ['list', 'read', 'labels', 'notifications', 'share_list', 'ws_token'], true)) respond(['error' => 'Method not allowed.'], 405);
+$id = (int)($_POST['id'] ?? $_GET['id'] ?? 0);
+
+switch ($action) {
+case 'list':
+    $view = (string)($_GET['view'] ?? 'mine');
+    $query = trim((string)($_GET['q'] ?? ''));
+    $label = (int)($_GET['label'] ?? 0);
+    if ($view === 'shared') {
+        $s = db()->prepare('SELECT n.*,u.display_name owner_name,u.email owner_email,s.permission shared_permission,s.created_at shared_at,
+            (SELECT COUNT(*) FROM note_images i WHERE i.note_id=n.id) image_count,
+            (SELECT COUNT(*) FROM note_shares x WHERE x.note_id=n.id) share_count
+            FROM notes n INNER JOIN note_shares s ON s.note_id=n.id AND s.user_id=? INNER JOIN users u ON u.id=n.owner_id
+            ORDER BY (n.pinned_at IS NOT NULL) DESC,n.pinned_at DESC,n.updated_at DESC');
+        $s->execute([$uid]);
+    } else {
+        $s = db()->prepare('SELECT n.*,u.display_name owner_name,u.email owner_email,NULL shared_permission,NULL shared_at,
+            (SELECT COUNT(*) FROM note_images i WHERE i.note_id=n.id) image_count,
+            (SELECT COUNT(*) FROM note_shares x WHERE x.note_id=n.id) share_count
+            FROM notes n JOIN users u ON u.id=n.owner_id WHERE n.owner_id=?
+            ORDER BY (n.pinned_at IS NOT NULL) DESC,n.pinned_at DESC,n.updated_at DESC');
+        $s->execute([$uid]);
+    }
+    $rows = $s->fetchAll();
+    $labelsByNote = [];
+    if ($rows && $view !== 'shared') {
+        $ids = array_map(fn($row) => (int)$row['id'], $rows);
+        $slots = implode(',', array_fill(0, count($ids), '?'));
+        $tags = db()->prepare("SELECT nl.note_id,l.id,l.name FROM note_labels nl
+            JOIN labels l ON l.id=nl.label_id WHERE nl.note_id IN ($slots) AND l.user_id=? ORDER BY l.name");
+        $tags->execute([...$ids, $uid]);
+        foreach ($tags->fetchAll() as $tag) {
+            $labelsByNote[(int)$tag['note_id']][] = ['id' => (int)$tag['id'], 'name' => $tag['name']];
+        }
+    }
+    $notes = [];
+    foreach ($rows as $n) {
+        $n['permission'] = $view === 'shared' ? $n['shared_permission'] : 'owner';
+        $preview = note_preview($n);
+        $preview['labels'] = $labelsByNote[(int)$n['id']] ?? [];
+        if ($label && !in_array($label, array_column($preview['labels'], 'id'), true)) continue;
+        if ($query !== '') {
+            if (!$preview['unlocked']) continue;
+            $hasText = fn($text) => function_exists('mb_stripos')
+                ? mb_stripos($text, $query, 0, 'UTF-8') !== false
+                : stripos($text, $query) !== false;
+            if (!$hasText($preview['title']) && !$hasText($preview['content'])) continue;
+        }
+        $notes[] = $preview;
+    }
+    respond(['notes' => $notes, 'view' => $view]);
+
+case 'read':
+    $n = must_note($id, $uid);
+    respond(['note' => note_detail($n)]);
+
+case 'create':
+    $title = (string)($_POST['title'] ?? ''); $content = (string)($_POST['content'] ?? '');
+    if (text_len($title) > 250 || strlen($content) > 1024*1024) respond(['error' => 'Note is too long.'], 422);
+    $prefs = user_prefs($uid);
+    $q = db()->prepare('INSERT INTO notes (owner_id,title,content,color) VALUES (?,?,?,?)');
+    $q->execute([$uid,$title,$content,$prefs['note_color']]);
+    $created = (int)db()->lastInsertId();
+    respond(['id' => $created, 'version' => 1], 201);
+
+case 'save':
+    $n = must_note($id,$uid,'edit');
+    $title = (string)($_POST['title'] ?? ''); $content = (string)($_POST['content'] ?? '');
+    $version = (int)($_POST['version'] ?? 0);
+    if (text_len($title) > 250 || strlen($content) > 1024*1024) respond(['error' => 'Note is too long.'], 422);
+    $q = db()->prepare('UPDATE notes SET title=?,content=?,version=version+1,updated_at=UTC_TIMESTAMP() WHERE id=? AND version=?');
+    $q->execute([$title,$content,$id,$version]);
+    if ($q->rowCount() !== 1) respond(['error' => 'This note was changed elsewhere. Copy your edits before refreshing.', 'conflict' => true], 409);
+    realtime_event(['type'=>'note_updated','note_id'=>$id,'by'=>$uid]);
+    respond(['ok'=>true,'version'=>$version+1]);
+
+case 'delete':
+    must_note($id,$uid,'owner');
+    $q = db()->prepare('SELECT filename FROM note_images WHERE note_id=?'); $q->execute([$id]);
+    $files = $q->fetchAll();
+    db()->prepare('DELETE FROM notes WHERE id=?')->execute([$id]);
+    foreach ($files as $f) @unlink(ROOT . '/storage/uploads/' . basename($f['filename']));
+    realtime_event(['type'=>'note_deleted','note_id'=>$id]);
+    respond(['ok'=>true]);
+
+case 'pin':
+    $n = must_note($id,$uid,'owner');
+    db()->prepare('UPDATE notes SET pinned_at=' . ($n['pinned_at'] ? 'NULL' : 'UTC_TIMESTAMP()') . ' WHERE id=?')->execute([$id]);
+    respond(['ok'=>true]);
+
+case 'labels':
+    $q = db()->prepare('SELECT id,name FROM labels WHERE user_id=? ORDER BY name');
+    $q->execute([$uid]);
+    respond(['labels'=>$q->fetchAll()]);
+case 'label_create':
+    $name = post_string('name');
+    if ($name === '' || text_len($name)>70) respond(['error'=>'Label must be 1–70 characters.'], 422);
+    try { db()->prepare('INSERT INTO labels (user_id,name) VALUES (?,?)')->execute([$uid,$name]); }
+    catch (PDOException $e) { respond(['error'=>'This label already exists.'], 409); }
+    respond(['ok'=>true]);
+case 'label_rename':
+    $labelId = (int)($_POST['label_id'] ?? 0); $name = post_string('name');
+    if ($name === '' || text_len($name)>70) respond(['error'=>'Invalid label name.'], 422);
+    try { db()->prepare('UPDATE labels SET name=? WHERE id=? AND user_id=?')->execute([$name,$labelId,$uid]); }
+    catch (PDOException $e) { respond(['error'=>'Label name already exists.'], 409); }
+    respond(['ok'=>true]);
+case 'label_delete':
+    db()->prepare('DELETE FROM labels WHERE id=? AND user_id=?')->execute([(int)($_POST['label_id'] ?? 0),$uid]);
+    respond(['ok'=>true]);
+case 'label_attach':
+    must_note($id,$uid,'owner');
+    $labelId = (int)($_POST['label_id'] ?? 0);
+    $q = db()->prepare('SELECT id FROM labels WHERE id=? AND user_id=?'); $q->execute([$labelId,$uid]);
+    if (!$q->fetch()) respond(['error'=>'Label not found.'], 404);
+    if (($_POST['attach'] ?? '1') === '1') db()->prepare('INSERT IGNORE INTO note_labels (note_id,label_id) VALUES (?,?)')->execute([$id,$labelId]);
+    else db()->prepare('DELETE FROM note_labels WHERE note_id=? AND label_id=?')->execute([$id,$labelId]);
+    respond(['ok'=>true]);
+
+case 'lock':
+    $n = must_note($id,$uid,'owner',false);
+    $mode = post_string('mode'); $old = (string)($_POST['old_password'] ?? '');
+    $new = (string)($_POST['password'] ?? ''); $confirm = (string)($_POST['confirm'] ?? '');
+    if (!in_array($mode,['enable','change','disable'],true)) respond(['error'=>'Invalid action.'], 422);
+    if ($mode === 'enable' && $n['locked_hash']) respond(['error'=>'Note is already locked.'], 409);
+    if ($mode !== 'enable' && (!$n['locked_hash'] || !password_verify($old,$n['locked_hash']))) respond(['error'=>'Incorrect current note password.'], 403);
+    if ($mode !== 'disable' && (!valid_password($new) || $new !== $confirm)) respond(['error'=>'Enter the new password twice (8–72 bytes).'], 422);
+    $hash = $mode === 'disable' ? null : password_hash($new,PASSWORD_BCRYPT);
+    db()->prepare('UPDATE notes SET locked_hash=?,version=version+1 WHERE id=?')->execute([$hash,$id]);
+    unset($_SESSION['unlocked_notes'][$id]);
+    realtime_event(['type'=>'note_access_changed','note_id'=>$id]);
+    respond(['ok'=>true]);
+case 'unlock':
+    $n = must_note($id,$uid,'view',false);
+    if (!$n['locked_hash']) respond(['ok'=>true]);
+    if (!password_verify((string)($_POST['password'] ?? ''),$n['locked_hash'])) respond(['error'=>'Incorrect note password.'],403);
+    $_SESSION['unlocked_notes'][$id] = ['hash' => hash('sha256',$n['locked_hash']), 'until' => time()+600];
+    respond(['ok'=>true]);
+
+case 'images_upload':
+    must_note($id,$uid,'edit');
+    if (!isset($_FILES['images'])) respond(['error'=>'No images selected.'],422);
+    $files = $_FILES['images'];
+    if (!is_array($files['name']) || count($files['name']) > 10) respond(['error'=>'Select up to 10 images.'],422);
+    $uploaded = [];
+    $types = ['image/jpeg'=>'jpg','image/png'=>'png','image/webp'=>'webp','image/gif'=>'gif'];
+    foreach ($files['name'] as $i => $name) {
+        if ($files['error'][$i] !== UPLOAD_ERR_OK || $files['size'][$i] > 5*1024*1024) continue;
+        $tmp = $files['tmp_name'][$i]; $mime = (new finfo(FILEINFO_MIME_TYPE))->file($tmp);
+        if (!isset($types[$mime]) || !@getimagesize($tmp)) continue;
+        $filename = bin2hex(random_bytes(16)) . '.' . $types[$mime];
+        if (!move_uploaded_file($tmp, ROOT . '/storage/uploads/' . $filename)) continue;
+        db()->prepare('INSERT INTO note_images (note_id,filename,mime) VALUES (?,?,?)')->execute([$id,$filename,$mime]);
+        $uploaded[] = (int)db()->lastInsertId();
+    }
+    if (!$uploaded) respond(['error'=>'No valid images were uploaded (max. 5 MB each).'],422);
+    respond(['ok'=>true,'ids'=>$uploaded]);
+case 'image_delete':
+    $imageId = (int)($_POST['image_id'] ?? 0);
+    $q = db()->prepare('SELECT filename,note_id FROM note_images WHERE id=?'); $q->execute([$imageId]);
+    $image = $q->fetch();
+    if (!$image) respond(['error'=>'Image not found.'],404);
+    must_note((int)$image['note_id'],$uid,'edit');
+    db()->prepare('DELETE FROM note_images WHERE id=?')->execute([$imageId]);
+    @unlink(ROOT . '/storage/uploads/' . basename($image['filename']));
+    respond(['ok'=>true]);
+
+case 'share_list':
+    $n = must_note($id,$uid,'owner');
+    respond(['shares'=>note_detail($n)['shares']]);
+case 'share_add':
+    $n = must_note($id,$uid,'owner');
+    $email = strtolower(post_string('email')); $permission = post_string('permission');
+    if (!in_array($permission,['view','edit'],true)) respond(['error'=>'Invalid permission.'],422);
+    $q = db()->prepare('SELECT id,display_name FROM users WHERE email=?'); $q->execute([$email]);
+    $receiver = $q->fetch();
+    if (!$receiver || (int)$receiver['id'] === $uid) respond(['error'=>'Enter the email of another registered user.'],422);
+    $q = db()->prepare('SELECT id FROM note_shares WHERE note_id=? AND user_id=?'); $q->execute([$id,$receiver['id']]);
+    if ($q->fetch()) respond(['error'=>'Already shared with this user. Change their permission instead.'],409);
+    db()->prepare('INSERT INTO note_shares (note_id,user_id,permission) VALUES (?,?,?)')->execute([$id,$receiver['id'],$permission]);
+    db()->prepare('INSERT INTO notifications (user_id,message) VALUES (?,?)')->execute([$receiver['id'],$u['display_name'] . ' shared a note with you.']);
+    realtime_event(['type'=>'shares_changed','note_id'=>$id]);
+    respond(['ok'=>true]);
+case 'share_update':
+case 'share_revoke':
+    must_note($id,$uid,'owner');
+    $shareId = (int)($_POST['share_id'] ?? 0);
+    $q = db()->prepare('SELECT user_id FROM note_shares WHERE id=? AND note_id=?'); $q->execute([$shareId,$id]);
+    $share = $q->fetch();
+    if (!$share) respond(['error'=>'Share not found.'],404);
+    if ($action === 'share_revoke') db()->prepare('DELETE FROM note_shares WHERE id=?')->execute([$shareId]);
+    else {
+        $p = post_string('permission');
+        if (!in_array($p,['view','edit'],true)) respond(['error'=>'Invalid permission.'],422);
+        db()->prepare('UPDATE note_shares SET permission=? WHERE id=?')->execute([$p,$shareId]);
+    }
+    realtime_event(['type'=>'revoke_user','note_id'=>$id,'user_id'=>(int)$share['user_id']]);
+    respond(['ok'=>true]);
+case 'notifications':
+    $q = db()->prepare('SELECT id,message,created_at FROM notifications WHERE user_id=? AND is_read=0 ORDER BY created_at DESC LIMIT 10');
+    $q->execute([$uid]);
+    respond(['notifications'=>$q->fetchAll()]);
+case 'notifications_read':
+    db()->prepare('UPDATE notifications SET is_read=1 WHERE user_id=?')->execute([$uid]);
+    respond(['ok'=>true]);
+
+case 'ws_token':
+    $n = must_note($id,$uid,'view');
+    $secret = (string)env_value('WS_SHARED_SECRET','');
+    $public = (string)env_value('WS_PUBLIC_URL','');
+    if ($secret === '' || $public === '') respond(['enabled'=>false]);
+    $data = rtrim(strtr(base64_encode(json_encode(['user_id'=>$uid,'note_id'=>$id,'expires'=>time()+50,'lock_fp'=>hash('sha256',(string)$n['locked_hash'])])),'+/','-_'),'=');
+    $sig = hash_hmac('sha256',$data,$secret);
+    respond(['enabled'=>true,'url'=>$public,'token'=>$data.'.'.$sig]);
+
+default:
+    respond(['error'=>'Unknown action.'],404);
+}

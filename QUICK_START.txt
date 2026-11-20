@@ -1,0 +1,8 @@
+NẾP NOTES - BẮT ĐẦU
+====================
+1. Bật MySQL trong XAMPP.
+2. Mở thư mục source, nhấp đúp START_LOCAL.bat (hoặc chạy lệnh PHP trong README).
+3. Mở http://localhost:8000/register.php.
+4. Dùng Test inbox để xác minh nhanh trên trình duyệt khi đang chạy local.
+5. Khi cần gửi email thật, chỉ người triển khai cấu hình SMTP một lần theo source/README.txt. Khách hàng không cần biết hoặc dùng dịch vụ SMTP.
+6. Không cần xóa database nep_notes nếu máy đã có dữ liệu.

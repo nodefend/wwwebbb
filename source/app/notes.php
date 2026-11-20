@@ -1,0 +1,83 @@
+<?php
+require_once __DIR__ . '/bootstrap.php';
+
+function note_rights(int $noteId, int $userId): ?array {
+    $s = db()->prepare('SELECT n.*,u.display_name AS owner_name,u.email AS owner_email, s.permission AS shared_permission, s.created_at AS shared_at
+        FROM notes n JOIN users u ON u.id=n.owner_id
+        LEFT JOIN note_shares s ON s.note_id=n.id AND s.user_id=?
+        WHERE n.id=? LIMIT 1');
+    $s->execute([$userId, $noteId]);
+    $n = $s->fetch();
+    if (!$n) return null;
+    if ((int)$n['owner_id'] === $userId) $n['permission'] = 'owner';
+    elseif ($n['shared_permission']) $n['permission'] = $n['shared_permission'];
+    else return null;
+    return $n;
+}
+function is_note_unlocked(array $note): bool {
+    if ($note['locked_hash'] === null) return true;
+    $id = (int)$note['id'];
+    $entry = $_SESSION['unlocked_notes'][$id] ?? null;
+    return is_array($entry) && (int)($entry['until'] ?? 0) > time()
+        && hash_equals((string)($entry['hash'] ?? ''), hash('sha256', (string)$note['locked_hash']));
+}
+function must_note(int $id, int $uid, string $right = 'view', bool $requireUnlock = true): array {
+    $n = note_rights($id, $uid);
+    if (!$n) respond(['error' => 'Note not found or access denied.'], 404);
+    if ($right === 'owner' && $n['permission'] !== 'owner') respond(['error' => 'Only the owner can do this.'], 403);
+    if ($right === 'edit' && !in_array($n['permission'], ['edit','owner'], true)) respond(['error' => 'You only have view permission.'], 403);
+    if ($requireUnlock && !is_note_unlocked($n)) respond(['error' => 'This note is locked. Enter the password first.', 'locked' => true], 423);
+    return $n;
+}
+function note_preview(array $n): array {
+    $locked = $n['locked_hash'] !== null;
+    $open = is_note_unlocked($n);
+    return [
+        'id' => (int)$n['id'],
+        'title' => $locked && !$open ? 'Locked note' : $n['title'],
+        'content' => $locked && !$open ? '' : $n['content'],
+        'color' => $n['color'],
+        'locked' => $locked,
+        'unlocked' => $open,
+        'pinned' => $n['pinned_at'] !== null,
+        'updated_at' => $n['updated_at'],
+        'created_at' => $n['created_at'],
+        'version' => (int)$n['version'],
+        'permission' => $n['permission'],
+        'owner_name' => $n['owner_name'],
+        'owner_email' => $n['owner_email'],
+        'shared_at' => $n['shared_at'],
+        'image_count' => (int)($n['image_count'] ?? 0),
+        'share_count' => (int)($n['share_count'] ?? 0),
+        'labels' => [],
+    ];
+}
+function get_labels(int $userId, int $noteId): array {
+    $q = db()->prepare('SELECT l.id,l.name FROM labels l INNER JOIN note_labels nl ON nl.label_id=l.id WHERE nl.note_id=? AND l.user_id=? ORDER BY l.name');
+    $q->execute([$noteId, $userId]);
+    return $q->fetchAll();
+}
+function note_detail(array $n): array {
+    $output = note_preview($n);
+    $q = db()->prepare('SELECT id FROM note_images WHERE note_id=? ORDER BY id');
+    $q->execute([$n['id']]);
+    $output['images'] = array_map(fn($x) => ['id' => (int)$x['id'], 'url' => '/note-image.php?id=' . $x['id']], $q->fetchAll());
+    if ($n['permission'] === 'owner') {
+        $s = db()->prepare('SELECT s.id,s.permission,s.created_at,u.email,u.display_name FROM note_shares s JOIN users u ON u.id=s.user_id WHERE s.note_id=? ORDER BY s.created_at');
+        $s->execute([$n['id']]);
+        $output['shares'] = $s->fetchAll();
+        $output['labels'] = get_labels((int)$n['owner_id'], (int)$n['id']);
+    } else $output['shares'] = [];
+    return $output;
+}
+function realtime_event(array $payload): void {
+    $url = trim((string)env_value('WS_INTERNAL_URL', ''));
+    $secret = (string)env_value('WS_SHARED_SECRET', '');
+    if ($url === '' || $secret === '') return;
+    $context = stream_context_create(['http' => [
+        'method' => 'POST', 'timeout' => 1.2, 'ignore_errors' => true,
+        'header' => "Content-Type: application/json\r\nX-Internal-Secret: {$secret}\r\n",
+        'content' => json_encode($payload),
+    ]]);
+    @file_get_contents(rtrim($url, '/') . '/event', false, $context);
+}

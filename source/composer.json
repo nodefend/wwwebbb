@@ -1,0 +1,10 @@
+{
+  "name": "nep/notes",
+  "description": "Personal note management web application",
+  "require": {
+    "php": ">=8.1",
+    "ext-pdo": "*",
+    "ext-fileinfo": "*",
+    "ext-openssl": "*"
+  }
+}

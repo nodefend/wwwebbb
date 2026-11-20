@@ -1,0 +1,8 @@
+{
+  "name": "nep-notes-realtime",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Small WebSocket broadcast server for Nếp Notes",
+  "scripts": {"start": "node server.js"},
+  "dependencies": {"ws": "^8.22.2"}
+}
