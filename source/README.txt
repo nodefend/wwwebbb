@@ -10,8 +10,30 @@ CHẠY THỬ NHANH TRÊN WINDOWS / XAMPP
 3. Chạy source/START_LOCAL.bat hoặc mở terminal trong source và nhập:
    C:\xampp\php\php.exe -S localhost:8000 -t public
 4. Truy cập http://localhost:8000/register.php để đăng ký hoặc /login.php để đăng nhập.
-5. File .env được tạo từ .env.example khi lần đầu chạy. Với APP_ENV=local và MAIL_DRIVER=log, website có nút Open test inbox để bạn kiểm thử xác minh ngay trên trình duyệt.
+5. START_LOCAL.bat tạo .env từ .env.example nếu chưa có. Nếu chạy PHP thủ công, tự sao chép .env.example thành .env và kiểm tra APP_URL. Với APP_ENV=local và MAIL_DRIVER=log, website có nút Open test inbox để bạn kiểm thử xác minh ngay trên trình duyệt.
 6. Trong All notes, bấm Open test inbox rồi Verify account. Nút Resend email tạo thư thử mới khi cần. Trang thử nghiệm này không có trong bản sử dụng thật.
+
+CHẠY BẰNG DOCKER COMPOSE V2
+1. Trong thư mục source, sao chép .env.compose.example thành .env nếu chưa có.
+   Nếu trước đó dùng XAMPP, giữ cấu hình cũ và dùng thêm một file môi trường
+   riêng cho Compose với lệnh docker compose --env-file <file> ở các bước sau.
+2. Điền WS_SHARED_SECRET bằng một chuỗi ngẫu nhiên, ví dụ tạo bằng
+   openssl rand -hex 32. Với bản chạy mới, giữ cổng 8080 và 3001 hoặc chỉnh đồng
+   thời APP_PORT, WS_PORT, APP_URL và WS_PUBLIC_URL trong file môi trường.
+3. Chạy docker compose up -d --build --wait. MySQL tạo schema tự động với volume mới.
+4. Chạy docker compose exec -T --user www-data app php tests/check.php và kiểm tra
+   Database: OK, pdo_mysql: OK, Storage writable: YES. Mở APP_URL để dùng ứng dụng.
+5. Hộp thư log yêu cầu HTTP từ loopback bên trong container PHP. Để giảng
+   viên kiểm thử email qua trình duyệt trên host, hãy cấu hình SMTP bằng các biến
+   trong .env. Khi deploy HTTPS, đặt APP_ENV=production, MAIL_DRIVER=smtp,
+   APP_URL theo domain công khai và WS_PUBLIC_URL theo endpoint wss:// mà proxy
+   hỗ trợ Upgrade. Cấu hình reverse proxy đến các cổng loopback của Compose.
+6. Với database đã tạo trước đây, chạy database/migrations/001-pin-precision.sql
+   một lần trên database nep_notes để ghi thời điểm ghim đến phần lẻ giây.
+   Giữ volume và mật khẩu MySQL tương ứng với cấu hình ban đầu.
+7. Dùng docker compose stop khi cần dừng. Khi môi trường build có proxy TLS riêng,
+   dùng Compose override khai báo realtime.build.secrets chứa npm_ca, với
+   secrets.npm_ca.file trỏ tới tệp CA PEM tin cậy của môi trường build.
 
 CÁCH KHÁCH HÀNG SỬ DỤNG WEBSITE THẬT
 1. Mở URL website công khai; đăng ký bằng email, tên hiển thị và mật khẩu.

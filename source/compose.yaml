@@ -1,30 +1,35 @@
 services:
   db:
-    image: mysql:8.0
+    build:
+      context: .
+      dockerfile: database/Dockerfile
     environment:
-      MYSQL_ROOT_PASSWORD: local_root_change_me
+      MYSQL_ROOT_PASSWORD: "${MYSQL_ROOT_PASSWORD:-local_root_change_me}"
       MYSQL_DATABASE: nep_notes
       MYSQL_USER: nep_user
-      MYSQL_PASSWORD: local_note_change_me
+      MYSQL_PASSWORD: "${DB_PASSWORD:-local_note_change_me}"
     volumes:
       - db_data:/var/lib/mysql
-      - ./database/schema.sql:/docker-entrypoint-initdb.d/01-schema.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "mysqladmin ping -h localhost -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      test:
+        - CMD-SHELL
+        - >-
+          MYSQL_PWD="$$MYSQL_PASSWORD" mysql --protocol=tcp -h 127.0.0.1
+          -u"$$MYSQL_USER" "$$MYSQL_DATABASE" -Nse 'SELECT COUNT(*) FROM users'
       interval: 5s
       retries: 20
       start_period: 15s
   app:
     build: .
     ports:
-      - "8080:80"
+      - "127.0.0.1:${APP_PORT:-8080}:80"
     environment:
       APP_ENV: "${APP_ENV:-production}"
-      APP_URL: "${APP_URL:-http://localhost:8080}"
+      APP_URL: "${APP_URL:-http://localhost:${APP_PORT:-8080}}"
       DB_HOST: db
       DB_NAME: nep_notes
       DB_USER: nep_user
-      DB_PASSWORD: local_note_change_me
+      DB_PASSWORD: "${DB_PASSWORD:-local_note_change_me}"
       MAIL_DRIVER: ${MAIL_DRIVER:-log}
       MAIL_FROM: ${MAIL_FROM:-}
       SMTP_HOST: ${SMTP_HOST:-}
@@ -32,22 +37,28 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_ENCRYPTION: ${SMTP_ENCRYPTION:-tls}
-      WS_PUBLIC_URL: "${WS_PUBLIC_URL:-ws://localhost:3001}"
-      WS_SHARED_SECRET: local-demo-only-change-before-deploy-38cf87b4
+      WS_INTERNAL_URL: "${WS_INTERNAL_URL:-http://realtime:3001}"
+      WS_PUBLIC_URL: "${WS_PUBLIC_URL:-ws://localhost:${WS_PORT:-3001}}"
+      WS_SHARED_SECRET: "${WS_SHARED_SECRET:?Set WS_SHARED_SECRET in your Compose .env file}"
     volumes:
       - files_data:/var/www/html/storage
     depends_on:
       db:
         condition: service_healthy
       realtime:
-        condition: service_started
+        condition: service_healthy
   realtime:
     build: ./websocket
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health').then(r => { if (!r.ok) process.exit(1) }).catch(() => process.exit(1))"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
     ports:
-      - "3001:3001"
+      - "127.0.0.1:${WS_PORT:-3001}:3001"
     environment:
       PORT: 3001
-      WS_SHARED_SECRET: local-demo-only-change-before-deploy-38cf87b4
+      WS_SHARED_SECRET: "${WS_SHARED_SECRET:?Set WS_SHARED_SECRET in your Compose .env file}"
       WS_AUTH_URL: http://app/api/ws-authorize.php
 volumes:
   db_data:

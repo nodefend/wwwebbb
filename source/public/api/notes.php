@@ -10,7 +10,7 @@ if (is_post()) {
             respond(['error' => 'This upload is too large. Select smaller images or split the batch.'], 413);
         }
     }
-    validate_csrf();
+    validate_csrf(true);
 }
 elseif (!in_array($action, ['list', 'read', 'labels', 'notifications', 'share_list', 'ws_token'], true)) respond(['error' => 'Method not allowed.'], 405);
 $id = (int)($_POST['id'] ?? $_GET['id'] ?? 0);
@@ -28,14 +28,14 @@ case 'list':
             (SELECT COUNT(*) FROM note_images i WHERE i.note_id=n.id) image_count,
             (SELECT COUNT(*) FROM note_shares x WHERE x.note_id=n.id) share_count
             FROM notes n INNER JOIN note_shares s ON s.note_id=n.id AND s.user_id=? INNER JOIN users u ON u.id=n.owner_id
-            ORDER BY (n.pinned_at IS NOT NULL) DESC,n.pinned_at DESC,n.updated_at DESC');
+            ORDER BY (n.pinned_at IS NOT NULL) DESC,n.pinned_at DESC,n.updated_at DESC,n.id DESC');
         $s->execute([$uid]);
     } else {
         $s = db()->prepare('SELECT n.*,u.display_name owner_name,u.email owner_email,NULL shared_permission,NULL shared_at,
             (SELECT COUNT(*) FROM note_images i WHERE i.note_id=n.id) image_count,
             (SELECT COUNT(*) FROM note_shares x WHERE x.note_id=n.id) share_count
             FROM notes n JOIN users u ON u.id=n.owner_id WHERE n.owner_id=?
-            ORDER BY (n.pinned_at IS NOT NULL) DESC,n.pinned_at DESC,n.updated_at DESC');
+            ORDER BY (n.pinned_at IS NOT NULL) DESC,n.pinned_at DESC,n.updated_at DESC,n.id DESC');
         $s->execute([$uid]);
     }
     $rows = $s->fetchAll();
@@ -72,7 +72,12 @@ case 'read':
     respond(['note' => note_detail($n)]);
 
 case 'create':
-    $title = (string)($_POST['title'] ?? ''); $content = (string)($_POST['content'] ?? '');
+    $title = $_POST['title'] ?? '';
+    $content = $_POST['content'] ?? '';
+    if (!is_string($title) || !is_string($content)) respond(['error' => 'Invalid note fields.'], 422);
+    if (preg_match('/^\s*$/u', $title) && preg_match('/^\s*$/u', $content)) {
+        respond(['error' => 'Enter a title or some content.'], 422);
+    }
     if (text_len($title) > 250 || strlen($content) > 1024*1024) respond(['error' => 'Note is too long.'], 422);
     $prefs = user_prefs($uid);
     ensure_note_color_storage();
@@ -103,8 +108,11 @@ case 'delete':
 
 case 'pin':
     $n = must_note($id,$uid,'owner');
-    db()->prepare('UPDATE notes SET pinned_at=' . ($n['pinned_at'] ? 'NULL' : 'UTC_TIMESTAMP()') . ' WHERE id=?')->execute([$id]);
-    respond(['ok'=>true]);
+    $target = $_POST['pinned'] ?? ($n['pinned_at'] === null ? '1' : '0');
+    if (!in_array($target, ['0', '1'], true)) respond(['error' => 'Invalid pin state.'], 422);
+    $q = db()->prepare('UPDATE notes SET pinned_at=IF(? = 1, COALESCE(pinned_at, UTC_TIMESTAMP(6)), NULL), updated_at=updated_at WHERE id=?');
+    $q->execute([(int)$target, $id]);
+    respond(['ok' => true, 'pinned' => $target === '1']);
 
 case 'labels':
     $q = db()->prepare('SELECT id,name FROM labels WHERE user_id=? ORDER BY name');
@@ -214,18 +222,49 @@ case 'share_list':
     $n = must_note($id,$uid,'owner');
     respond(['shares'=>note_detail($n)['shares']]);
 case 'share_add':
-    $n = must_note($id,$uid,'owner');
-    $email = strtolower(post_string('email')); $permission = post_string('permission');
-    if (!in_array($permission,['view','edit'],true)) respond(['error'=>'Invalid permission.'],422);
-    $q = db()->prepare('SELECT id,display_name FROM users WHERE email=?'); $q->execute([$email]);
-    $receiver = $q->fetch();
-    if (!$receiver || (int)$receiver['id'] === $uid) respond(['error'=>'Enter the email of another registered user.'],422);
-    $q = db()->prepare('SELECT id FROM note_shares WHERE note_id=? AND user_id=?'); $q->execute([$id,$receiver['id']]);
-    if ($q->fetch()) respond(['error'=>'Already shared with this user. Change their permission instead.'],409);
-    db()->prepare('INSERT INTO note_shares (note_id,user_id,permission) VALUES (?,?,?)')->execute([$id,$receiver['id'],$permission]);
-    db()->prepare('INSERT INTO notifications (user_id,message) VALUES (?,?)')->execute([$receiver['id'],$u['display_name'] . ' shared a note with you.']);
-    realtime_event(['type'=>'shares_changed','note_id'=>$id]);
-    respond(['ok'=>true]);
+    must_note($id, $uid, 'owner');
+    $permission = post_string('permission');
+    if (!in_array($permission, ['view', 'edit'], true)) respond(['error' => 'Invalid permission.'], 422);
+
+    $addresses = $_POST['emails'] ?? $_POST['email'] ?? '';
+    if (!is_string($addresses)) respond(['error' => 'Enter valid email addresses.'], 422);
+    $emails = array_unique(array_map(
+        static fn(string $email): string => strtolower(trim($email)),
+        explode(',', $addresses)
+    ));
+
+    $lookup = db()->prepare('SELECT id FROM users WHERE email=?');
+    $recipients = [];
+    foreach ($emails as $email) {
+        if (!filter_var($email, FILTER_VALIDATE_EMAIL)) respond(['error' => 'Enter valid email addresses.'], 422);
+        $lookup->execute([$email]);
+        $recipient = (int)$lookup->fetchColumn();
+        if (!$recipient || $recipient === $uid) {
+            respond(['error' => 'Each address must belong to another registered user.'], 422);
+        }
+        $recipients[$recipient] = $recipient;
+    }
+    sort($recipients);
+    $db = db();
+    $share = $db->prepare('INSERT INTO note_shares (note_id,user_id,permission) VALUES (?,?,?)');
+    $notify = $db->prepare('INSERT INTO notifications (user_id,message) VALUES (?,?)');
+    $db->beginTransaction();
+    try {
+        foreach ($recipients as $recipient) {
+            $share->execute([$id, $recipient, $permission]);
+            $notify->execute([$recipient, $u['display_name'] . ' shared a note with you.']);
+        }
+        $db->commit();
+    } catch (PDOException $error) {
+        $db->rollBack();
+        if ((int)($error->errorInfo[1] ?? 0) === 1062) {
+            respond(['error' => 'This note is already shared with one of the recipients. Change their permission instead.'], 409);
+        }
+        error_log('Note sharing: ' . $error->getMessage());
+        respond(['error' => 'Could not share this note. Please try again.'], 500);
+    }
+    realtime_event(['type' => 'shares_changed', 'note_id' => $id]);
+    respond(['ok' => true, 'count' => count($recipients)]);
 case 'share_update':
 case 'share_revoke':
     must_note($id,$uid,'owner');

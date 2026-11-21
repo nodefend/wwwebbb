@@ -546,3 +546,5 @@ body { font-size: 14px; letter-spacing: .005em; }
   .verify-actions { width: 100%; padding-left: 28px; }
   .verify-actions form { margin-left: 0; }
 }
+
+.offline-note-content { white-space: pre-wrap; overflow-wrap: anywhere; }

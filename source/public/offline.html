@@ -6,14 +6,15 @@ const user=localStorage.getItem('nep_last_user');
 document.getElementById('retryButton').addEventListener('click',()=>location.assign('/'));
 (async()=>{
  if(!user||!window.OfflineNotes)return;
- const notes=await OfflineNotes.get(user+':mine');
+ const lists=await Promise.all(['mine','shared'].map(view=>OfflineNotes.withDrafts(user,view)));
+ const notes=lists.flat();
  if(!notes.length)return;
  document.getElementById('offlineEmpty').hidden=true;
  for(const note of notes){
   const article=document.createElement('article');article.className='note-card';
-  const date=document.createElement('small');date.className='card-date';date.textContent='Saved on this device';
+  const date=document.createElement('small');date.className='card-date';date.textContent=note.pendingSync?'Waiting to sync':note.permission==='owner'?'Saved on this device':'Shared note · saved on this device';
   const title=document.createElement('h3');title.textContent=note.title||'Untitled';
-  const text=document.createElement('p');text.className='card-preview';text.textContent=note.content||'No content';
+  const text=document.createElement('p');text.className='offline-note-content';text.textContent=note.content||'No content';
   article.append(date,title,text);container.append(article);
  }
 })().catch(()=>{});

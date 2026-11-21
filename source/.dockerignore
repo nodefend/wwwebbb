@@ -4,3 +4,4 @@ vendor
 storage/mail/*
 storage/uploads/*
 node_modules
+.env.*

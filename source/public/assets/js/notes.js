@@ -14,6 +14,8 @@
   const state = {notes:[],labels:[],selectedLabels:[],note:null,dirty:false,savePromise:null,timer:null,changes:0, socket:null, listing:0, currentDialog:null, reconnect:null, socketAttempt:0};
   let toastTimer;
   let cacheRevision=0;
+  let editorOpener=null;
+  let dialogOpener=null;
   const showToast = (message) => {
     const node=$('toast'); node.textContent=message; node.classList.add('show');
     clearTimeout(toastTimer); toastTimer=setTimeout(()=>node.classList.remove('show'),3600);
@@ -82,6 +84,7 @@
   let loadTimer=0;
   async function loadNotes(){
     const seq=++state.listing;
+    const revision=cacheRevision;
     const q=$('searchNotes').value.trim();
     const labels=state.selectedLabels.join(',');
     try{
@@ -90,7 +93,7 @@
       state.notes=data.notes;
       renderNotes();
       $('offlineMessage').hidden=true;
-      if(!q&&!labels&&window.OfflineNotes){
+      if(!q&&!labels&&window.OfflineNotes&&revision===cacheRevision){
         OfflineNotes.put(uid+':'+view,data.notes).catch(()=>{});
       }
     }catch(e){
@@ -124,6 +127,7 @@
     state.notes.forEach(note=>{
       const article=document.createElement('article');
       article.className='note-card note-'+note.color+(note.locked&&!note.unlocked?' locked-card':'');
+      article.dataset.noteId=note.id;
       article.setAttribute('tabindex','0'); article.setAttribute('role','button');
       article.setAttribute('aria-label','Open '+note.title);
       const labelHtml=note.labels.map(l=>`<span class="note-label">${esc(l.name)}</span>`).join('');
@@ -133,8 +137,8 @@
         ${note.image_count?`<div class="image-badge">▧ ${note.image_count} image${note.image_count>1?'s':''}</div>`:''}
         ${labelHtml?`<div class="card-labels">${labelHtml}</div>`:''}
         <div class="card-bottom">${view==='shared'?`<span>From ${esc(note.owner_name)}</span><span>${note.permission==='edit'?'Can edit':'View only'}</span>`:`<span>${note.labels.length?esc(note.labels.map(l=>l.name).join(' · ')):'Note'}</span>`}<span>Open →</span></div>`;
-      article.addEventListener('click',()=>openNote(note.id));
-      article.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openNote(note.id);}});
+      article.addEventListener('click',()=>openNote(note.id,article));
+      article.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openNote(note.id,article);}});
       node.append(article);
     });
   }
@@ -151,7 +155,8 @@
   setMode(sessionStorage.getItem('nep_mode')==='list'?'list':'grid');
   $('searchNotes').addEventListener('input',()=>{clearTimeout(loadTimer);loadTimer=setTimeout(loadNotes,280);});
 
-  function displayEditor(note){
+  function displayEditor(note, opener){
+    editorOpener=opener;
     state.note=note; state.dirty=false; state.changes=0;
     $('editorTitle').value=note.title||''; $('editorContent').value=note.content||'';
     $('editorTitle').readOnly=note.permission==='view'; $('editorContent').readOnly=note.permission==='view';
@@ -168,25 +173,25 @@
     if(note.id) setSave('All changes saved','saved'); else setSave('Write to save','');
     $('editorModal').hidden=false;
     document.body.classList.add('modal-open');
-    if(!note.id)setTimeout(()=>$('editorTitle').focus(),30);
+    (note.permission==='view'?$('closeEditor'):$('editorTitle')).focus();
     if(note.id) connectRealtime(note.id);
   }
   const blankNote = () => ({id:null,title:'',content:'',color:'paper-ivory',permission:'owner',version:0,images:[],locked:false,pinned:false,labels:[],shares:[]});
-  function createNote(){if(!navigator.onLine){showToast('Connect to the internet to write a new note.');return;}displayEditor(blankNote());}
+  function createNote(event){if(!navigator.onLine){showToast('Connect to the internet to write a new note.');return;}displayEditor(blankNote(),event.currentTarget);}
   $('newNoteBtn')?.addEventListener('click',createNote);
   $('emptyNewBtn')?.addEventListener('click',createNote);
-  async function openNote(id){
+  async function openNote(id, opener){
     if(!navigator.onLine){
       const cached=state.notes.find(n=>Number(n.id)===Number(id));
       if(!cached||cached.locked){showToast('This note is not available offline.');return;}
-      displayEditor({...cached,images:[],shares:[]});
+      displayEditor({...cached,images:[],shares:[]},opener);
       setSave(cached.pendingSync?'Saved on this device · waiting for connection':cached.permission==='view'?'Offline · view only':'Offline · changes stay on this device','saving');
       return;
     }
     try{
-      const data=await request('read',{id},'GET'); displayEditor(data.note);
+      const data=await request('read',{id},'GET'); displayEditor(data.note,opener);
     }catch(error){
-      if(error.status===423) unlockNote(id); else showToast(error.message);
+      if(error.status===423) unlockNote(id,opener); else showToast(error.message);
     }
   }
   function editChanged(){
@@ -233,6 +238,13 @@
         state.notes=state.notes.map(n=>n.id===draft.id?{...n,title:draft.title,content:draft.content,pendingSync:true}:n);
         renderNotes();
         showToast('Changes saved locally. They will sync when you reconnect.');
+        return;
+      }
+      if(draftSync)await draftSync;
+      if(state.note!==note)return;
+      if(note.pendingSync){
+        setSave('Offline draft needs attention','error');
+        showToast('Your offline draft could not sync. Keep a copy before refreshing.');
         return;
       }
       if(!note.id){
@@ -283,24 +295,61 @@
     if(!state.note||!await finishSaving(state.note))return;
     disconnectRealtime();
     $('editorModal').hidden=true;
-    document.body.classList.remove('modal-open');state.note=null;
+    document.body.classList.remove('modal-open');
+    restoreEditorFocus(state.note.id);
+    state.note=null;
   }
   $('closeEditor').addEventListener('click',closeEditor);
   $('editorModal').addEventListener('click',e=>{if(e.target===$('editorModal'))closeEditor();});
 
   const modal=$('dialogModal');
+  const editor=$('editorModal');
+  const focusable='button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex="0"]';
+  function restoreEditorFocus(id){
+    const opener=editorOpener?.isConnected?editorOpener:document.querySelector(`[data-note-id="${id}"]`);
+    (opener||$('newNoteBtn')||$('searchNotes')).focus();
+    editorOpener=null;
+  }
   function openDialog(title,html,callback){
+    if(modal.hidden)dialogOpener=document.activeElement;
     state.currentDialog=callback;
     $('dialogTitle').textContent=title; $('dialogBody').innerHTML=html;
-    modal.hidden=false;document.body.classList.add('modal-open');
+    modal.hidden=false;
+    editor.inert=true;
+    document.body.classList.add('modal-open');
+    (modal.querySelector('[autofocus]')||$('closeDialog')).focus();
   }
-  function closeDialog(){modal.hidden=true;state.currentDialog=null;if($('editorModal').hidden)document.body.classList.remove('modal-open');}
+  function closeDialog(){
+    if(modal.hidden)return;
+    modal.hidden=true;
+    state.currentDialog=null;
+    editor.inert=false;
+    if(editor.hidden)document.body.classList.remove('modal-open');
+    if(dialogOpener?.isConnected&&dialogOpener.getClientRects().length)dialogOpener.focus();
+    else if(!editor.hidden)$('closeEditor').focus();
+    else $('searchNotes').focus();
+    dialogOpener=null;
+  }
   $('closeDialog').addEventListener('click',closeDialog);
   modal.addEventListener('click',e=>{if(e.target===modal)closeDialog();});
   $('dialogBody').addEventListener('submit',async e=>{
     e.preventDefault(); if(state.currentDialog)await state.currentDialog(e.target);
   });
-  document.addEventListener('keydown',e=>{if(e.key==='Escape'){if(!modal.hidden)closeDialog();else if(!$('editorModal').hidden)closeEditor();}});
+  document.addEventListener('keydown',e=>{
+    const active=!modal.hidden?modal:!editor.hidden?editor:null;
+    if(!active)return;
+    if(e.key==='Escape'){
+      e.preventDefault();
+      if(active===modal)closeDialog(); else closeEditor();
+    }
+    if(e.key!=='Tab')return;
+    const items=[...active.querySelectorAll(focusable)].filter(el=>el.getClientRects().length);
+    const index=items.indexOf(document.activeElement);
+    if(index===-1||(e.shiftKey?index===0:index===items.length-1)){
+      e.preventDefault();
+      (e.shiftKey?items.at(-1):items[0])?.focus();
+    }
+  });
   function dialogForm(inner,label='Confirm'){
     return `<form class="form-stack dialog-form">${inner}<div class="dialog-buttons"><button type="button" class="btn btn-soft" id="cancelDialog">Cancel</button><button class="btn btn-primary" type="submit">${label}</button></div></form>`;
   }
@@ -308,14 +357,24 @@
   function field(form,name){return form.elements.namedItem(name)?.value||'';}
   function ensureNote(){if(!state.note?.id){showToast('Write a title or some content first.');return false;}return true;}
 
-  function unlockNote(id){
+  function unlockNote(id,opener){
     openDialog('Unlock note',dialogForm('<p>This note is password protected. Enter its password to continue.</p><label>Note password<input name="password" type="password" required autofocus></label>','Unlock'), async form=>{
-      try{await request('unlock',{id,password:field(form,'password')});closeDialog();await loadNotes();await openNote(id);}
+      try{await request('unlock',{id,password:field(form,'password')});closeDialog();await loadNotes();await openNote(id,opener);}
       catch(e){showToast(e.message);}
     });
   }
-  $('pinEditor').addEventListener('click',async()=>{
-    if(!ensureNote())return;try{await request('pin',{id:state.note.id});state.note.pinned=!state.note.pinned;showToast(state.note.pinned?'Note pinned.':'Note unpinned.');loadNotes();}catch(e){showToast(e.message);}
+  $('pinEditor').addEventListener('click',async event=>{
+    if(!ensureNote())return;
+    const note=state.note;
+    const button=event.currentTarget;
+    button.disabled=true;
+    try{
+      const result=await request('pin',{id:note.id,pinned:note.pinned?'0':'1'});
+      note.pinned=result.pinned;
+      showToast(note.pinned?'Note pinned.':'Note unpinned.');
+      await loadNotes();
+    }catch(e){showToast(e.message);}
+    finally{button.disabled=false;}
   });
   $('deleteEditor').addEventListener('click',()=>{
     if(!ensureNote())return;
@@ -324,8 +383,8 @@
       try{
         await request('delete',{id});
         closeDialog();
-        await invalidateNote(id);
-        showToast('Note deleted.');
+        const removed=await invalidateNote(id);
+        showToast(removed?'Note deleted.':'Note deleted. The offline copy could not be removed.');
       }catch(e){showToast(e.message);}
     });
   });
@@ -427,8 +486,8 @@
         if(!await finishSaving(note)||modal.hidden||!form.isConnected)return;
         await request('lock',payload);
         closeDialog();
-        await invalidateNote(note.id);
-        showToast('Password settings updated.');
+        const removed=await invalidateNote(note.id);
+        showToast(removed?'Password settings updated.':'Password settings updated. The offline copy could not be removed.');
       }catch(e){showToast(e.message);}
       finally{submit.disabled=false;}
     });
@@ -502,9 +561,14 @@
       $('editorContent').value='';
       $('editorImages').replaceChildren();
       closeDialog();
+      document.body.classList.remove('modal-open');
+      restoreEditorFocus(id);
     }
+    let removed=true;
     try{await window.OfflineNotes?.removeNote(uid,id);}
-    finally{if(reload)await loadNotes();}
+    catch(_){removed=false;}
+    if(reload)await loadNotes();
+    return removed;
   }
   const accessChanged=error=>[401,403,404,423].includes(error.status);
   async function connectRealtime(noteId,refresh=false){
@@ -574,24 +638,36 @@
     let success=0;
     for(const draft of drafts){
       try{
+        let title=draft.title,content=draft.content,version=draft.version;
+        let saved;
         try{
-          await request('save',{id:draft.id,version:draft.version,title:draft.title,content:draft.content});
+          saved=await request('save',{id:draft.id,version,title,content});
         }catch(error){
           if(error.status!==409)throw error;
           const latest=(await request('read',{id:draft.id},'GET')).note;
-          const title=mergeText(draft.baseTitle,draft.title,latest.title);
-          const content=mergeText(draft.baseContent,draft.content,latest.content);
+          title=mergeText(draft.baseTitle,draft.title,latest.title);
+          content=mergeText(draft.baseContent,draft.content,latest.content);
           if(title===null||content===null)throw error;
-          await request('save',{id:draft.id,version:latest.version,title,content});
+          saved=await request('save',{id:draft.id,version:latest.version,title,content});
         }
-        await OfflineNotes.removeDraft(uid,draft);
+        const removed=await OfflineNotes.completeDraft(uid,draft,{title,content,version:saved.version});
         const note=state.note;
-        if(note?.id===draft.id&&note.title===draft.title&&note.content===draft.content)note.pendingSync=false;
+        if(removed&&note?.id===draft.id&&note.title===draft.title&&note.content===draft.content){
+          Object.assign(note,{title,content,version:saved.version,pendingSync:false});
+          if(!state.dirty){
+            $('editorTitle').value=title;
+            $('editorContent').value=content;
+            setSave('All changes saved','saved');
+          }
+        }
         success++;
       }catch(error){
-        if([403,404,423].includes(error.status)){
-          await invalidateNote(draft.id,false);
-          showToast('Access to an offline note changed. Its offline copy was removed.');
+        if(error.details?.code==='csrf_invalid'||error.status===401){
+          showToast('Sign in again to sync your offline changes. Your draft is still on this device.');
+          break;
+        }else if([403,404,423].includes(error.status)){
+          const removed=await invalidateNote(draft.id,false);
+          showToast(removed?'Access to an offline note changed. Its offline copy was removed.':'Access changed. The offline copy could not be removed.');
         }else if(error.status===409){
           showToast('Offline edits conflict with a newer note. Your local copy has been preserved.');
         }else showToast('Some offline changes could not sync yet.');
@@ -613,7 +689,10 @@
       await Promise.all(['mine','shared'].map(refreshOfflineList));
       await loadNotes();
     }catch(_){}
-    if(state.note?.id)await connectRealtime(state.note.id,true);
+    if(state.note?.id){
+      if(state.dirty)saveNow();
+      await connectRealtime(state.note.id,true);
+    }
   }
   window.addEventListener('online',reconnectOnline);
   window.addEventListener('offline',()=>{ $('offlineMessage').hidden=false; });

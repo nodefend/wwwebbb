@@ -70,11 +70,13 @@ function url(string $path = ''): string { return '/' . ltrim($path, '/'); }
 function redirect(string $path): never { header('Location: ' . url($path)); exit; }
 function csrf_token(): string { return $_SESSION['csrf_token'] ??= bin2hex(random_bytes(32)); }
 function csrf_field(): string { return '<input type="hidden" name="csrf" value="' . e(csrf_token()) . '">'; }
-function validate_csrf(): void {
+function validate_csrf(bool $json = false): void {
     $token = $_POST['csrf'] ?? ($_SERVER['HTTP_X_CSRF_TOKEN'] ?? '');
     if (!is_string($token) || !hash_equals(csrf_token(), $token)) {
-        http_response_code(419);
-        exit('Session expired. Please refresh the page and try again.');
+        $message = 'Session expired. Please refresh the page and try again.';
+        if ($json) respond(['error' => $message, 'code' => 'csrf_invalid'], 403);
+        http_response_code(403);
+        exit($message);
     }
 }
 function is_post(): bool { return ($_SERVER['REQUEST_METHOD'] ?? 'GET') === 'POST'; }
@@ -299,7 +301,8 @@ function find_valid_token(string $raw, string $table): ?array {
     $stmt->execute([hash('sha256', $raw)]);
     return $stmt->fetch() ?: null;
 }
-function send_link_email(string $email, string $name, string $purpose, string $link): bool {
+function send_link_email(string $email, string $name, string $purpose, ?string $link): bool {
+    if ($link === null) return false;
     $subject = $purpose === 'activate' ? 'Verify your email - Nep Notes' : 'Reset your password - Nep Notes';
     $message = $purpose === 'activate' ? 'Please verify your email to complete the setup.' : 'You requested a password reset.';
     $text = "Hi {$name},\n\n{$message}\n\n{$link}\n\nIf you did not request this, ignore the email.\n\nNep Notes";
@@ -329,8 +332,16 @@ function send_link_email(string $email, string $name, string $purpose, string $l
     }
     return false;
 }
-function absolute_url(string $file, string $token): string {
-    $base = rtrim((string)env_value('APP_URL', 'http://localhost:8000'), '/');
+function absolute_url(string $file, string $token): ?string {
+    $base = rtrim(trim((string)env_value('APP_URL', '')), '/');
+    $parts = parse_url($base);
+    if (!filter_var($base, FILTER_VALIDATE_URL) || !$parts ||
+        !in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true) ||
+        empty($parts['host']) || isset($parts['user']) || isset($parts['pass']) ||
+        isset($parts['query']) || isset($parts['fragment']) || !empty($parts['path'])) {
+        error_log('APP_URL must be an HTTP or HTTPS origin for account email links.');
+        return null;
+    }
     return $base . url($file) . '?token=' . urlencode($token);
 }
 function auth_start(string $title, string $subtitle): void {
