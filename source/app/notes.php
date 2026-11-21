@@ -1,6 +1,23 @@
 <?php
 require_once __DIR__ . '/bootstrap.php';
 
+function note_image_limits(): array {
+    $bytes = static function (string $setting): int {
+        if (!preg_match('/^(\d+)\s*([KMG]?)$/i', trim((string)ini_get($setting)), $parts)) return 0;
+        $scale = ['' => 1, 'K' => 1024, 'M' => 1024 ** 2, 'G' => 1024 ** 3];
+        return (int)$parts[1] * $scale[strtoupper($parts[2])];
+    };
+    $request = $bytes('post_max_size');
+    $batch = $request > 0 ? min(20 * 1024 ** 2, max(0, $request - 65536)) : 20 * 1024 ** 2;
+    $file = $bytes('upload_max_filesize');
+    return [
+        'count' => 10,
+        'file_bytes' => min($batch, $file > 0 ? $file : 5 * 1024 ** 2, 5 * 1024 ** 2),
+        'batch_bytes' => $batch,
+        'request_bytes' => $request,
+    ];
+}
+
 function note_rights(int $noteId, int $userId): ?array {
     $s = db()->prepare('SELECT n.*,u.display_name AS owner_name,u.email AS owner_email, s.permission AS shared_permission, s.created_at AS shared_at
         FROM notes n JOIN users u ON u.id=n.owner_id

@@ -17,7 +17,7 @@ CREATE TABLE IF NOT EXISTS user_preferences (
     user_id INT UNSIGNED PRIMARY KEY,
     theme ENUM('light', 'dark') NOT NULL DEFAULT 'light',
     font_size ENUM('small', 'medium', 'large') NOT NULL DEFAULT 'medium',
-    note_color VARCHAR(24) NOT NULL DEFAULT 'cream',
+    note_color VARCHAR(24) NOT NULL DEFAULT 'paper-ivory',
     FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
 ) ENGINE=InnoDB;
 
@@ -48,7 +48,7 @@ CREATE TABLE IF NOT EXISTS notes (
     owner_id INT UNSIGNED NOT NULL,
     title VARCHAR(250) NOT NULL DEFAULT '',
     content MEDIUMTEXT NOT NULL,
-    color VARCHAR(24) NOT NULL DEFAULT 'cream',
+    color VARCHAR(24) NOT NULL DEFAULT 'paper-ivory',
     pinned_at DATETIME NULL,
     locked_hash VARCHAR(255) NULL,
     version INT UNSIGNED NOT NULL DEFAULT 1,

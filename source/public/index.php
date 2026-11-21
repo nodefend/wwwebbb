@@ -1,10 +1,13 @@
 <?php
-require dirname(__DIR__) . '/app/bootstrap.php';
+require dirname(__DIR__) . '/app/notes.php';
 $u = require_login();
 $shared = ($_GET['view'] ?? '') === 'shared';
+$imageLimits = note_image_limits();
 app_shell_start($u, $shared ? 'shared' : 'notes', $shared ? 'Shared notes' : 'My notes');
 ?>
-<div class="page-wrap note-home" id="notesApp" data-user-id="<?= (int)$u['id'] ?>" data-view="<?= $shared ? 'shared' : 'mine' ?>">
+<div class="page-wrap note-home" id="notesApp" data-user-id="<?= (int)$u['id'] ?>" data-view="<?= $shared ? 'shared' : 'mine' ?>"
+     data-max-images="<?= $imageLimits['count'] ?>" data-max-image-bytes="<?= $imageLimits['file_bytes'] ?>"
+     data-max-image-batch-bytes="<?= $imageLimits['batch_bytes'] ?>">
     <div class="notes-header">
         <div>
             <span class="eyebrow"><?= $shared ? 'COLLABORATION' : 'YOUR WORKSPACE' ?></span>
@@ -19,7 +22,7 @@ app_shell_start($u, $shared ? 'shared' : 'notes', $shared ? 'Shared notes' : 'My
         <label class="search-field"><?= icon('search',19) ?><input id="searchNotes" type="search" placeholder="Search notes by title or content" autocomplete="off" aria-label="Search notes"></label>
         <div class="toolbar-right">
             <?php if (!$shared): ?>
-            <select id="labelFilter" class="filter-select" aria-label="Filter notes by label"><option value="">All labels</option></select>
+            <button type="button" id="labelFilter" class="btn btn-soft btn-labels" aria-haspopup="dialog">All labels</button>
             <button class="btn btn-soft btn-labels" id="manageLabels" type="button">Manage labels</button>
             <?php endif; ?>
             <div class="view-toggle" role="group" aria-label="Choose display mode">

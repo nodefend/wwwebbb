@@ -19,7 +19,8 @@ services:
     ports:
       - "8080:80"
     environment:
-      APP_URL: http://localhost:8080
+      APP_ENV: "${APP_ENV:-production}"
+      APP_URL: "${APP_URL:-http://localhost:8080}"
       DB_HOST: db
       DB_NAME: nep_notes
       DB_USER: nep_user
@@ -31,8 +32,7 @@ services:
       SMTP_USER: ${SMTP_USER:-}
       SMTP_PASSWORD: ${SMTP_PASSWORD:-}
       SMTP_ENCRYPTION: ${SMTP_ENCRYPTION:-tls}
-      WS_INTERNAL_URL: http://realtime:3001
-      WS_PUBLIC_URL: ws://localhost:3001
+      WS_PUBLIC_URL: "${WS_PUBLIC_URL:-ws://localhost:3001}"
       WS_SHARED_SECRET: local-demo-only-change-before-deploy-38cf87b4
     volumes:
       - files_data:/var/www/html/storage

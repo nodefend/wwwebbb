@@ -126,23 +126,29 @@ function logout_user(): void {
 function user_prefs(int $userId): array {
     $stmt = db()->prepare('SELECT theme,font_size,note_color FROM user_preferences WHERE user_id=?');
     $stmt->execute([$userId]);
-    return $stmt->fetch() ?: ['theme' => 'light', 'font_size' => 'medium', 'note_color' => 'cream'];
+    $prefs = $stmt->fetch() ?: ['theme' => 'light', 'font_size' => 'medium', 'note_color' => 'paper-ivory'];
+    if (!is_note_color((string)$prefs['note_color'])) $prefs['note_color'] = 'paper-ivory';
+    return $prefs;
 }
 
+/** The palette is shared by Settings and the note creation API. */
 function note_color_options(): array {
     return [
-        'cream' => ['name' => 'Vanilla', 'group' => 'Warm neutral'],
-        'peach' => ['name' => 'Apricot', 'group' => 'Warm'],
-        'rose' => ['name' => 'Rosewater', 'group' => 'Warm'],
-        'butter' => ['name' => 'Buttercup', 'group' => 'Warm'],
-        'sage' => ['name' => 'Sage', 'group' => 'Nature'],
-        'mint' => ['name' => 'Mint', 'group' => 'Nature'],
-        'blue' => ['name' => 'Sky', 'group' => 'Cool'],
-        'aqua' => ['name' => 'Aqua', 'group' => 'Cool'],
-        'lilac' => ['name' => 'Lilac', 'group' => 'Soft'],
-        'lavender' => ['name' => 'Lavender', 'group' => 'Soft'],
-        'coral' => ['name' => 'Coral', 'group' => 'Accent'],
-        'slate' => ['name' => 'Mist', 'group' => 'Neutral'],
+        'paper-ivory' => ['name' => 'Trắng ngà giấy sách', 'hex' => '#FAF8F5'],
+        'warm-cream' => ['name' => 'Kem sữa ấm', 'hex' => '#F7F3E8'],
+        'butter-yellow' => ['name' => 'Vàng bơ nhạt', 'hex' => '#FDF6E3'],
+        'cool-porcelain' => ['name' => 'Trắng sứ lạnh', 'hex' => '#F4F6F8'],
+        'sand-beige' => ['name' => 'Be cát nhạt', 'hex' => '#EFECE6'],
+        'graphite' => ['name' => 'Than chì chuẩn', 'hex' => '#1E1E1E'],
+        'soft-black' => ['name' => 'Đen xám dịu', 'hex' => '#242526'],
+        'midnight-blue' => ['name' => 'Xanh đen bóng đêm', 'hex' => '#1A202C'],
+        'dark-moss' => ['name' => 'Xanh rêu tối', 'hex' => '#1B2624'],
+        'coffee' => ['name' => 'Nâu cà phê tối', 'hex' => '#231F1E'],
+        'mint-fog' => ['name' => 'Xanh bạc hà nhạt', 'hex' => '#EBF2EE'],
+        'misty-blue' => ['name' => 'Xanh dương sương mù', 'hex' => '#EBF1F6'],
+        'dusty-rose' => ['name' => 'Hồng phấn đất', 'hex' => '#F6ECEB'],
+        'lavender-mist' => ['name' => 'Tím oải hương nhạt', 'hex' => '#F1EEF6'],
+        'cement' => ['name' => 'Xám xi măng nhạt', 'hex' => '#E5E5E0'],
     ];
 }
 
@@ -151,9 +157,9 @@ function is_note_color(string $color): bool {
 }
 
 /*
- * Earlier local installations stored colors as a five-value ENUM.  Change
- * those two columns once, without touching notes or user accounts, so an
- * existing Docker volume can use the expanded palette as well.
+ * Earlier local installations stored colors as an ENUM. Convert those two
+ * columns without deleting accounts or notes, then map old palette names to
+ * their nearest colors in the current palette.
  */
 function ensure_note_color_storage(): void {
     static $checked = false;
@@ -161,14 +167,25 @@ function ensure_note_color_storage(): void {
     $checked = true;
 
     $columns = [
-        ['user_preferences', 'note_color', 'cream'],
-        ['notes', 'color', 'cream'],
+        ['user_preferences', 'note_color'],
+        ['notes', 'color'],
     ];
-    foreach ($columns as [$table, $column, $default]) {
-        $query = db()->prepare('SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?');
+    $legacyColors = [
+        'cream' => 'paper-ivory', 'peach' => 'dusty-rose', 'rose' => 'dusty-rose',
+        'butter' => 'butter-yellow', 'sage' => 'mint-fog', 'mint' => 'mint-fog',
+        'blue' => 'misty-blue', 'aqua' => 'misty-blue', 'lilac' => 'lavender-mist',
+        'lavender' => 'lavender-mist', 'coral' => 'dusty-rose', 'slate' => 'cement',
+    ];
+    foreach ($columns as [$table, $column]) {
+        $query = db()->prepare('SELECT DATA_TYPE,COLUMN_DEFAULT FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?');
         $query->execute([$table, $column]);
-        if ($query->fetchColumn() === 'enum') {
-            db()->exec("ALTER TABLE `{$table}` MODIFY `{$column}` VARCHAR(24) NOT NULL DEFAULT '{$default}'");
+        $info = $query->fetch();
+        if ($info && ($info['DATA_TYPE'] !== 'varchar' || $info['COLUMN_DEFAULT'] !== 'paper-ivory')) {
+            db()->exec("ALTER TABLE `{$table}` MODIFY `{$column}` VARCHAR(24) NOT NULL DEFAULT 'paper-ivory'");
+        }
+        $update = db()->prepare("UPDATE `{$table}` SET `{$column}`=? WHERE `{$column}`=?");
+        foreach ($legacyColors as $old => $new) {
+            $update->execute([$new, $old]);
         }
     }
 }

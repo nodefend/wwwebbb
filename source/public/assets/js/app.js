@@ -14,14 +14,35 @@
       if (input.checked) document.documentElement.dataset.theme = input.value;
     });
   });
+  const colorPicker = document.getElementById('noteColorPicker');
   const colorPreview = document.getElementById('defaultColorPreview');
   const colorPreviewName = document.getElementById('defaultColorName');
-  preferences?.querySelectorAll('input[name="note_color"]').forEach(input => {
+  const colorPreviewHex = document.getElementById('defaultColorHex');
+  const colorStatusPrefix = document.getElementById('colorStatusPrefix');
+  const colorInputs = preferences?.querySelectorAll('input[name="note_color"]') || [];
+  const showColorStatus = (input, previewing = false) => {
+    if (!input) return;
+    if (colorPreview) colorPreview.className = 'color-status-swatch color-dot note-' + input.value;
+    if (colorPreviewName) colorPreviewName.textContent = input.dataset.colorName || input.value;
+    if (colorPreviewHex) colorPreviewHex.textContent = input.dataset.colorHex || '';
+    if (colorStatusPrefix) colorStatusPrefix.textContent = previewing ? 'Đang xem:' : 'Đang chọn:';
+  };
+  colorInputs.forEach(input => {
     input.addEventListener('change', () => {
-      if (!input.checked || !colorPreview) return;
-      colorPreview.className = 'default-note-preview note-' + input.value;
-      if (colorPreviewName) colorPreviewName.textContent = input.dataset.colorName || input.value;
+      if (input.checked) showColorStatus(input);
     });
+  });
+  colorPicker?.addEventListener('mouseover', (event) => {
+    const choice = event.target.closest('.color-choice');
+    const input = choice?.querySelector('input[name="note_color"]');
+    if (input) showColorStatus(input, true);
+  });
+  colorPicker?.addEventListener('focusin', (event) => {
+    const input = event.target.closest('input[name="note_color"]');
+    if (input) showColorStatus(input, true);
+  });
+  colorPicker?.addEventListener('mouseleave', () => {
+    showColorStatus(preferences?.querySelector('input[name="note_color"]:checked'));
   });
   document.querySelectorAll('form[action="/logout.php"]').forEach(form => {
     form.addEventListener('submit', async (e) => {

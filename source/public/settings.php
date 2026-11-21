@@ -3,6 +3,7 @@ require dirname(__DIR__) . '/app/bootstrap.php';
 $u = require_login();
 $prefs = user_prefs((int)$u['id']);
 $noteColors = note_color_options();
+$selectedColor = $noteColors[$prefs['note_color']] ?? $noteColors['paper-ivory'];
 if (is_post()) {
     validate_csrf();
     $theme = post_string('theme'); $size = post_string('font_size'); $color = post_string('note_color');
@@ -36,22 +37,22 @@ app_shell_start($u, 'settings', 'Preferences');
                 <?php endforeach; ?>
             </div>
         </div>
-        <div class="setting-section"><h2>Default note color</h2><p>New notes use this color. Existing notes keep their current color.</p>
-            <div class="default-note-preview note-<?= e($prefs['note_color']) ?>" id="defaultColorPreview" aria-live="polite">
-                <span class="preview-kicker">NEW NOTE PREVIEW</span>
-                <strong>Ideas for today</strong>
-                <span id="defaultColorName"><?= e($noteColors[$prefs['note_color']]['name'] ?? 'Vanilla') ?></span>
-            </div>
-            <div class="color-options">
+        <div class="setting-section"><h2>Default note color</h2><p>Choose a color for new notes. Hover a color to see its name.</p>
+            <div class="color-picker" id="noteColorPicker">
+            <div class="color-options" role="radiogroup" aria-label="Default note color">
                 <?php foreach ($noteColors as $color => $details): ?>
-                    <label class="color-choice" title="<?= e($details['name']) ?>">
-                        <input type="radio" name="note_color" value="<?= e($color) ?>" data-color-name="<?= e($details['name']) ?>" <?= $prefs['note_color'] === $color ? 'checked' : '' ?>>
-                        <span class="color-choice-card">
-                            <span class="color-dot note-<?= e($color) ?>" aria-hidden="true"></span>
-                            <span class="color-choice-copy"><strong><?= e($details['name']) ?></strong><small><?= e($details['group']) ?></small></span>
-                        </span>
+                    <label class="color-choice" title="<?= e($details['name']) ?> · <?= e($details['hex']) ?>">
+                        <input type="radio" name="note_color" value="<?= e($color) ?>" data-color-name="<?= e($details['name']) ?>" data-color-hex="<?= e($details['hex']) ?>" aria-label="<?= e($details['name']) ?>, <?= e($details['hex']) ?>" <?= $prefs['note_color'] === $color ? 'checked' : '' ?>>
+                        <span class="color-dot note-<?= e($color) ?>" aria-hidden="true"></span>
                     </label>
                 <?php endforeach; ?>
+            </div>
+            <p class="color-picker-status" aria-live="polite">
+                <span id="colorStatusPrefix">Đang chọn:</span>
+                <span class="color-status-swatch color-dot note-<?= e($prefs['note_color']) ?>" id="defaultColorPreview" aria-hidden="true"></span>
+                <strong id="defaultColorName"><?= e($selectedColor['name']) ?></strong>
+                <code id="defaultColorHex"><?= e($selectedColor['hex']) ?></code>
+            </p>
             </div>
         </div>
         <button class="btn btn-primary" type="submit">Save preferences <span>↗</span></button>

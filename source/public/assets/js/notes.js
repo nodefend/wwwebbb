@@ -11,8 +11,9 @@
   const view = app.dataset.view;
   sessionStorage.setItem('nep_user', uid);
   localStorage.setItem('nep_last_user', uid);
-  const state = {notes:[],labels:[],note:null,dirty:false,saving:false,timer:null,changes:0, socket:null, listing:0, currentDialog:null, reconnect:null};
+  const state = {notes:[],labels:[],selectedLabels:[],note:null,dirty:false,savePromise:null,timer:null,changes:0, socket:null, listing:0, currentDialog:null, reconnect:null, socketAttempt:0};
   let toastTimer;
+  let cacheRevision=0;
   const showToast = (message) => {
     const node=$('toast'); node.textContent=message; node.classList.add('show');
     clearTimeout(toastTimer); toastTimer=setTimeout(()=>node.classList.remove('show'),3600);
@@ -32,6 +33,7 @@
     return json;
   };
   const formatDate = (date) => date ? new Date(date.replace(' ','T')+'Z').toLocaleDateString(undefined,{month:'short',day:'numeric'}) : '';
+  const sharedDate = (date) => date ? new Date(date.replace(' ','T')+'Z').toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}) : '';
   const setSave = (text,mode='') => { $('saveIndicator').textContent=text; $('saveIndicator').dataset.status=mode; };
   function mergeText(base,local,remote){
     if(local===remote)return local;
@@ -55,31 +57,61 @@
     if(view==='shared')return;
     try{
       const result=await request('labels',{},'GET'); state.labels=result.labels;
-      const select=$('labelFilter'); const selected=select.value;
-      select.replaceChildren(new Option('All labels',''));
-      result.labels.forEach(label=>select.add(new Option(label.name,label.id)));
-      select.value=selected;
+      state.selectedLabels=state.selectedLabels.filter(id=>state.labels.some(label=>String(label.id)===id));
+      updateLabelFilter();
     }catch(e){showToast(e.message);}
   }
+  function updateLabelFilter(){
+    $('labelFilter').textContent=state.selectedLabels.length
+      ? `Labels (${state.selectedLabels.length})` : 'All labels';
+  }
+  $('labelFilter')?.addEventListener('click',()=>{
+    const options=state.labels.map(label=>
+      `<label class="checkline"><input type="checkbox" name="label" value="${label.id}" ${state.selectedLabels.includes(String(label.id))?'checked':''}><span>${esc(label.name)}</span></label>`
+    ).join('');
+    openDialog('Filter by labels',dialogForm(
+      '<p>Show notes with all selected labels. Clear the selection to show all notes.</p>'+
+      (options||'<p>No labels yet.</p>'), 'Apply filters'
+    ),form=>{
+      state.selectedLabels=new FormData(form).getAll('label');
+      updateLabelFilter();
+      closeDialog();
+      loadNotes();
+    });
+  });
   let loadTimer=0;
   async function loadNotes(){
     const seq=++state.listing;
     const q=$('searchNotes').value.trim();
-    const label=$('labelFilter')?.value||'';
+    const labels=state.selectedLabels.join(',');
     try{
-      const data=await request('list',{view,q,label},'GET');
+      const data=await request('list',{view,q,labels},'GET');
       if(seq!==state.listing)return;
       state.notes=data.notes;
       renderNotes();
       $('offlineMessage').hidden=true;
-      if(!q&&!label&&window.OfflineNotes){
+      if(!q&&!labels&&window.OfflineNotes){
         OfflineNotes.put(uid+':'+view,data.notes).catch(()=>{});
       }
     }catch(e){
       if(seq!==state.listing)return;
+      if(e.status===401){
+        if(localStorage.getItem('nep_last_user')===uid)localStorage.removeItem('nep_last_user');
+        location.assign('/login.php');
+        return;
+      }
       $('offlineMessage').hidden=navigator.onLine;
       if(window.OfflineNotes){
-        try{ state.notes=await OfflineNotes.get(uid+':'+view); renderNotes(); }
+        try{
+          const cached=await OfflineNotes.withDrafts(uid,view);
+          if(seq!==state.listing)return;
+          const query=q.toLowerCase();
+          state.notes=cached.filter(note=>
+            state.selectedLabels.every(id=>note.labels.some(label=>String(label.id)===id)) &&
+            [note.title,note.content].some(text=>String(text??'').toLowerCase().includes(query))
+          );
+          renderNotes();
+        }
         catch(_){showToast(e.message);}
       } else showToast(e.message);
     }
@@ -95,11 +127,12 @@
       article.setAttribute('tabindex','0'); article.setAttribute('role','button');
       article.setAttribute('aria-label','Open '+note.title);
       const labelHtml=note.labels.map(l=>`<span class="note-label">${esc(l.name)}</span>`).join('');
-      article.innerHTML=`<div class="card-top"><span class="card-date">${esc(formatDate(note.updated_at))}</span><div class="card-indicators">${note.pinned?'<span title="Pinned">'+pinSvg+'</span>':''}${note.locked?'<span title="Locked">'+lockSvg+'</span>':''}${note.share_count>0||view==='shared'?'<span title="Shared">↗</span>':''}</div></div>
+      const date=view==='shared'?`Shared ${sharedDate(note.shared_at)}`:formatDate(note.updated_at);
+      article.innerHTML=`<div class="card-top"><span class="card-date">${esc(date)}</span><div class="card-indicators">${note.pinned?'<span title="Pinned">'+pinSvg+'</span>':''}${note.locked?'<span title="Locked">'+lockSvg+'</span>':''}${note.share_count>0||view==='shared'?'<span title="Shared">↗</span>':''}</div></div>
         <h3>${esc(note.title || 'Untitled')}</h3><p class="card-preview">${esc(note.locked&&!note.unlocked?'This note is protected.':note.content)}</p>
         ${note.image_count?`<div class="image-badge">▧ ${note.image_count} image${note.image_count>1?'s':''}</div>`:''}
         ${labelHtml?`<div class="card-labels">${labelHtml}</div>`:''}
-        <div class="card-bottom">${view==='shared'?`<span>From ${esc(note.owner_name)}</span>`:`<span>${note.labels.length?esc(note.labels.map(l=>l.name).join(' · ')):'Note'}</span>`}<span>Open →</span></div>`;
+        <div class="card-bottom">${view==='shared'?`<span>From ${esc(note.owner_name)}</span><span>${note.permission==='edit'?'Can edit':'View only'}</span>`:`<span>${note.labels.length?esc(note.labels.map(l=>l.name).join(' · ')):'Note'}</span>`}<span>Open →</span></div>`;
       article.addEventListener('click',()=>openNote(note.id));
       article.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openNote(note.id);}});
       node.append(article);
@@ -117,7 +150,6 @@
   $('listBtn').addEventListener('click',()=>setMode('list'));
   setMode(sessionStorage.getItem('nep_mode')==='list'?'list':'grid');
   $('searchNotes').addEventListener('input',()=>{clearTimeout(loadTimer);loadTimer=setTimeout(loadNotes,280);});
-  $('labelFilter')?.addEventListener('change',loadNotes);
 
   function displayEditor(note){
     state.note=note; state.dirty=false; state.changes=0;
@@ -139,7 +171,7 @@
     if(!note.id)setTimeout(()=>$('editorTitle').focus(),30);
     if(note.id) connectRealtime(note.id);
   }
-  const blankNote = () => ({id:null,title:'',content:'',color:'cream',permission:'owner',version:0,images:[],locked:false,pinned:false,labels:[],shares:[]});
+  const blankNote = () => ({id:null,title:'',content:'',color:'paper-ivory',permission:'owner',version:0,images:[],locked:false,pinned:false,labels:[],shares:[]});
   function createNote(){if(!navigator.onLine){showToast('Connect to the internet to write a new note.');return;}displayEditor(blankNote());}
   $('newNoteBtn')?.addEventListener('click',createNote);
   $('emptyNewBtn')?.addEventListener('click',createNote);
@@ -148,7 +180,7 @@
       const cached=state.notes.find(n=>Number(n.id)===Number(id));
       if(!cached||cached.locked){showToast('This note is not available offline.');return;}
       displayEditor({...cached,images:[],shares:[]});
-      setSave(cached.permission==='view'?'Offline · view only':'Offline · changes stay on this device','saving');
+      setSave(cached.pendingSync?'Saved on this device · waiting for connection':cached.permission==='view'?'Offline · view only':'Offline · changes stay on this device','saving');
       return;
     }
     try{
@@ -157,7 +189,6 @@
       if(error.status===423) unlockNote(id); else showToast(error.message);
     }
   }
-  let needSave=0;
   function editChanged(){
     if(!state.note||state.note.permission==='view')return;
     state.changes++;state.dirty=true;setSave('Writing...','saving');
@@ -165,25 +196,45 @@
   }
   $('editorTitle').addEventListener('input',editChanged);
   $('editorContent').addEventListener('input',editChanged);
-  async function saveNow(){
-    if(!state.note||!state.dirty||state.saving)return;
-    if(!navigator.onLine){
-      if(state.note.id && !state.note.locked && window.OfflineNotes){
-        const draft={id:state.note.id,version:state.note.version,baseTitle:state.note.title,baseContent:state.note.content,title:$('editorTitle').value,content:$('editorContent').value};
-        await OfflineNotes.saveDraft(uid,draft);
-        state.note.title=draft.title;state.note.content=draft.content;
-        state.dirty=false;setSave('Saved on this device · waiting for connection','saving');
-        state.notes=state.notes.map(n=>n.id===draft.id?{...n,...draft}:n);
-        renderNotes();
-        showToast('Changes saved locally. They will sync when you reconnect.');
-      }else{setSave('Connect to save a new note','error');}
-      return;
-    }
+  window.addEventListener('beforeunload',event=>{
+    if(!state.note||!state.dirty)return;
+    event.preventDefault();
+    event.returnValue='';
+  });
+  function saveNow(){
+    if(state.savePromise)return state.savePromise;
+    if(!state.note||!state.dirty)return;
     const note=state.note;
-    state.saving=true;
     const currentChanges=state.changes;
+    state.savePromise=saveChanges(note,currentChanges).finally(()=>{
+      state.savePromise=null;
+      if(state.note===note&&state.dirty&&currentChanges!==state.changes){
+        clearTimeout(state.timer);
+        state.timer=setTimeout(saveNow,650);
+      }
+    });
+    return state.savePromise;
+  }
+  async function saveChanges(note,currentChanges){
     const payload={title:$('editorTitle').value,content:$('editorContent').value};
     try{
+      if(!navigator.onLine){
+        if(!note.id||note.locked||!window.OfflineNotes){
+          setSave('Connect to save this note','error');
+          return;
+        }
+        const draft={id:note.id,version:note.version,baseTitle:note.title,baseContent:note.content,...payload};
+        await OfflineNotes.saveDraft(uid,draft);
+        note.title=draft.title;note.content=draft.content;note.pendingSync=true;
+        if(state.note===note&&currentChanges===state.changes){
+          state.dirty=false;
+          setSave('Saved on this device · waiting for connection','saving');
+        }
+        state.notes=state.notes.map(n=>n.id===draft.id?{...n,title:draft.title,content:draft.content,pendingSync:true}:n);
+        renderNotes();
+        showToast('Changes saved locally. They will sync when you reconnect.');
+        return;
+      }
       if(!note.id){
         if(!payload.title.trim()&&!payload.content.trim()){state.dirty=false;setSave('Ready');return;}
         const data=await request('create',payload);
@@ -211,22 +262,25 @@
         }
       }
       note.title=payload.title;note.content=payload.content;
-      if(currentChanges===state.changes){state.dirty=false;setSave('All changes saved','saved');}
+      if(state.note===note&&currentChanges===state.changes){state.dirty=false;setSave('All changes saved','saved');}
       await loadNotes();
     }catch(e){
       if(e.status===409)setSave('Conflict — copy your changes','error');
       else setSave('Not saved. Please retry','error');
       showToast(e.message);
-    }finally{
-      state.saving=false;
-      if(state.note===note&&state.dirty&&currentChanges!==state.changes){clearTimeout(state.timer);state.timer=setTimeout(saveNow,650);}
     }
   }
-  async function closeEditor(){
+  async function finishSaving(note){
     clearTimeout(state.timer);
-    if(state.saving){showToast('Please let this note finish saving.');return;}
+    await state.savePromise;
+    if(state.note!==note)return false;
     if(state.dirty)await saveNow();
-    if(state.dirty){showToast('Changes were not saved. Copy your text or try again.');return;}
+    if(state.note!==note)return false;
+    if(state.dirty){showToast('Changes were not saved. Copy your text or try again.');return false;}
+    return true;
+  }
+  async function closeEditor(){
+    if(!state.note||!await finishSaving(state.note))return;
     disconnectRealtime();
     $('editorModal').hidden=true;
     document.body.classList.remove('modal-open');state.note=null;
@@ -265,16 +319,50 @@
   });
   $('deleteEditor').addEventListener('click',()=>{
     if(!ensureNote())return;
+    const id=state.note.id;
     openDialog('Delete this note?',dialogForm('<p>This action cannot be undone. Are you sure you want to delete this note?</p>','Delete note'),async()=>{
-      try{await request('delete',{id:state.note.id});state.dirty=false;closeDialog();await closeEditor();await loadNotes();showToast('Note deleted.');}catch(e){showToast(e.message);}
+      try{
+        await request('delete',{id});
+        closeDialog();
+        await invalidateNote(id);
+        showToast('Note deleted.');
+      }catch(e){showToast(e.message);}
     });
   });
   $('imageInput').addEventListener('change',async e=>{
-    if(!ensureNote())return;
-    const files=[...e.target.files];if(!files.length)return;
-    const fd=new FormData();fd.append('id',state.note.id);files.forEach(f=>fd.append('images[]',f));
-    try{await request('images_upload',fd);const data=await request('read',{id:state.note.id},'GET');state.note.images=data.note.images;$('editorImages').replaceChildren();data.note.images.forEach(addImage);await loadNotes();showToast('Images attached.');}catch(e){showToast(e.message);}
+    const files=[...e.target.files];
     e.target.value='';
+    if(!files.length||!ensureNote())return;
+    const maxImages=Number(app.dataset.maxImages);
+    const maxFileBytes=Number(app.dataset.maxImageBytes);
+    const maxBatchBytes=Number(app.dataset.maxImageBatchBytes);
+    const formatMB=bytes=>Math.floor(bytes/1024**2*10)/10+' MB';
+    if(files.length>maxImages){showToast(`Select up to ${maxImages} images at a time.`);return;}
+    const oversized=files.find(file=>file.size>maxFileBytes);
+    if(oversized){showToast(`${oversized.name} exceeds the ${formatMB(maxFileBytes)} per-image limit.`);return;}
+    if(files.reduce((total,file)=>total+file.size,0)>maxBatchBytes){
+      showToast(`The selected images exceed ${formatMB(maxBatchBytes)} together. Split them into smaller batches.`);
+      return;
+    }
+    const note=state.note;
+    const form=new FormData();
+    form.append('id',note.id);
+    files.forEach(file=>form.append('images[]',file));
+    try{
+      const result=await request('images_upload',form);
+      const data=await request('read',{id:note.id},'GET');
+      if(state.note===note){
+        note.images=data.note.images;
+        $('editorImages').replaceChildren();
+        note.images.forEach(addImage);
+      }
+      await loadNotes();
+      const count=`Attached ${result.ids.length} of ${files.length} images.`;
+      showToast([count,...result.rejected.map(file=>`${file.name}: ${file.reason}`)].join(' '));
+    }catch(error){
+      const rejected=error.details?.rejected||[];
+      showToast([error.message,...rejected.map(file=>`${file.name}: ${file.reason}`)].join(' '));
+    }
   });
   function addImage(img){
     const wrap=document.createElement('div');wrap.className='image-thumb';
@@ -329,9 +417,20 @@
     const optionHtml=locked?'<label>Action<select name="mode"><option value="change">Change password</option><option value="disable">Turn off lock</option></select></label><label>Current password<input name="old_password" type="password" required></label>':'<input type="hidden" name="mode" value="enable">';
     const fields='<div id="newLockFields"><label>New password<input type="password" name="password" minlength="8" maxlength="72"></label><label>Confirm password<input type="password" name="confirm" minlength="8" maxlength="72"></label></div>';
     openDialog(locked?'Note password settings':'Lock this note',dialogForm('<p>Each note has its own password. A locked note needs a password before it can be opened, edited, or deleted.</p>'+optionHtml+fields,'Apply'),async form=>{
-      const payload={id:state.note.id,mode:field(form,'mode'),old_password:field(form,'old_password'),password:field(form,'password'),confirm:field(form,'confirm')};
-      try{await request('lock',payload);closeDialog();$('editorModal').hidden=true;document.body.classList.remove('modal-open');state.note=null;disconnectRealtime();loadNotes();showToast('Password settings updated.');}
-      catch(e){showToast(e.message);}
+      const note=state.note;
+      const submit=form.querySelector('[type="submit"]');
+      if(!note||submit.disabled)return;
+      if(!navigator.onLine){showToast('Connect to change note password settings.');return;}
+      const payload={id:note.id,mode:field(form,'mode'),old_password:field(form,'old_password'),password:field(form,'password'),confirm:field(form,'confirm')};
+      submit.disabled=true;
+      try{
+        if(!await finishSaving(note)||modal.hidden||!form.isConnected)return;
+        await request('lock',payload);
+        closeDialog();
+        await invalidateNote(note.id);
+        showToast('Password settings updated.');
+      }catch(e){showToast(e.message);}
+      finally{submit.disabled=false;}
     });
     const selector=$('dialogBody').querySelector('[name="mode"]');
     selector?.addEventListener('change',()=>{ $('dialogBody').querySelector('#newLockFields').hidden=selector.value==='disable'; });
@@ -339,12 +438,22 @@
 
   async function showShares(){
     if(!ensureNote())return;
+    const note=state.note;
     try{
-      const data=await request('share_list',{id:state.note.id},'GET');
+      const data=await request('share_list',{id:note.id},'GET');
+      if(state.note!==note)return;
       const rows=data.shares.map(s=>`<div class="manage-share-row"><div><strong>${esc(s.display_name)}</strong><small>${esc(s.email)} · ${esc(formatDate(s.created_at))}</small></div><div><select data-share-permission="${s.id}"><option value="view" ${s.permission==='view'?'selected':''}>Can view</option><option value="edit" ${s.permission==='edit'?'selected':''}>Can edit</option></select><button type="button" data-share-revoke="${s.id}" title="Remove access">×</button></div></div>`).join('');
-      openDialog('Share this note',dialogForm(`<p>Only registered users can open shared notes. You can change or remove access anytime.</p><div class="share-rows">${rows||'<p>Not shared with anyone yet.</p>'}</div><label>Email address<input type="email" name="email" placeholder="friend@example.com" required></label><label>Permission<select name="permission"><option value="view">Can view</option><option value="edit">Can edit</option></select></label>`,'Share note'),async form=>{
-        try{await request('share_add',{id:state.note.id,email:field(form,'email'),permission:field(form,'permission')});await loadNotes();showShares();showToast('Note shared.');}
-        catch(e){showToast(e.message);}
+      openDialog('Share this note',dialogForm(`<p>Only registered users can open shared notes. You can change or remove access anytime.</p><div class="share-rows">${rows||'<p>Not shared with anyone yet.</p>'}</div><label>Email addresses<input type="email" name="emails" multiple required><small>Separate multiple addresses with commas.</small></label><label>Permission<select name="permission"><option value="view">Can view</option><option value="edit">Can edit</option></select></label>`,'Share note'),async form=>{
+        const submit=form.querySelector('[type="submit"]');
+        if(state.note!==note||submit.disabled)return;
+        submit.disabled=true;
+        try{
+          const result=await request('share_add',{id:note.id,emails:field(form,'emails'),permission:field(form,'permission')});
+          await loadNotes();
+          if(!modal.hidden&&form.isConnected)await showShares();
+          showToast(`Shared with ${result.count} ${result.count===1?'person':'people'}.`);
+        }catch(e){showToast(e.message);}
+        finally{submit.disabled=false;}
       });
     }catch(e){showToast(e.message);}
   }
@@ -368,68 +477,147 @@
       const data=await request('notifications',{},'GET');
       if(!data.notifications.length)return;
       const holder=$('notifications');
-      holder.hidden=false;holder.innerHTML=`<span aria-hidden="true">●</span><span>${esc(data.notifications[0].message)} ${data.notifications.length>1?'('+data.notifications.length+' notifications)':''}</span><button type="button" id="markNotifications">Got it</button>`;
+      const sharedLink=view==='shared'?'':'<a class="text-button" href="/?view=shared">Open shared notes</a>';
+      holder.hidden=false;holder.innerHTML=`<span aria-hidden="true">●</span><span>${esc(data.notifications[0].message)} ${data.notifications.length>1?'('+data.notifications.length+' notifications)':''}</span>${sharedLink}<button type="button" id="markNotifications">Got it</button>`;
       $('markNotifications').addEventListener('click',async()=>{await request('notifications_read');holder.hidden=true;});
     }catch(_){}
   }
-  function disconnectRealtime(){clearTimeout(state.reconnect);if(state.socket){state.socket.close();state.socket=null;}}
-  async function connectRealtime(noteId){
+  function disconnectRealtime(){
+    clearTimeout(state.reconnect);
+    ++state.socketAttempt;
+    const socket=state.socket;
+    state.socket=null;
+    socket?.close();
+  }
+  async function invalidateNote(id,reload=true){
+    ++state.listing;
+    ++cacheRevision;
+    if(state.note?.id===id){
+      clearTimeout(state.timer);
+      disconnectRealtime();
+      state.note=null;
+      state.dirty=false;
+      $('editorModal').hidden=true;
+      $('editorTitle').value='';
+      $('editorContent').value='';
+      $('editorImages').replaceChildren();
+      closeDialog();
+    }
+    try{await window.OfflineNotes?.removeNote(uid,id);}
+    finally{if(reload)await loadNotes();}
+  }
+  const accessChanged=error=>[401,403,404,423].includes(error.status);
+  async function connectRealtime(noteId,refresh=false){
     disconnectRealtime();
+    if(!navigator.onLine||state.note?.id!==noteId)return;
+    const attempt=state.socketAttempt;
+    const current=()=>state.socketAttempt===attempt&&state.note?.id===noteId;
+    const retry=()=>{
+      if(current()&&navigator.onLine)state.reconnect=setTimeout(()=>connectRealtime(noteId,true),3000);
+    };
     try{
+      if(refresh){
+        const {note}=await request('read',{id:noteId},'GET');
+        if(!current())return;
+        if(note.permission!==state.note.permission){
+          await invalidateNote(noteId);
+          showToast('Access to this note has changed. Please reopen it.');
+          return;
+        }
+        if(!state.dirty&&!state.note.pendingSync)displayRefreshed(note);
+      }
       const data=await request('ws_token',{id:noteId},'GET');
-      if(!data.enabled)return;
+      if(!data.enabled||!current())return;
       const ws=new WebSocket(data.url+'?token='+encodeURIComponent(data.token));state.socket=ws;
-      ws.onclose=()=>{if(state.socket!==ws)return;state.socket=null;clearTimeout(state.reconnect);if(state.note?.id===noteId&&navigator.onLine)state.reconnect=setTimeout(()=>connectRealtime(noteId),3000);};
+      ws.onclose=()=>{if(state.socket!==ws)return;state.socket=null;retry();};
       ws.onmessage=async e=>{
+        if(state.socket!==ws||!current())return;
         let event;try{event=JSON.parse(e.data);}catch(_){return;}
         if(event.note_id!==noteId)return;
         if(event.type==='note_updated'&&event.by!==Number(uid)){
-          if(state.dirty){setSave('Someone else edited this note','error');showToast('A collaborator changed this note. Keep your draft safe before reloading.');}
+          if(state.dirty||state.note.pendingSync){setSave('Someone else edited this note','error');showToast('A collaborator changed this note. Keep your draft safe before reloading.');}
           else if(state.note?.id===noteId){
-            try{const res=await request('read',{id:noteId},'GET');if(!state.dirty)displayRefreshed(res.note);}catch(_){showToast('The note is no longer available.');}
+            try{
+              const res=await request('read',{id:noteId},'GET');
+              if(current()&&!state.dirty&&!state.note.pendingSync&&res.note.version>=state.note.version)displayRefreshed(res.note);
+            }catch(error){
+              if(current()&&accessChanged(error))await invalidateNote(noteId);
+            }
           }
         }else if(event.type==='note_deleted'||event.type==='note_access_changed'||event.type==='revoke_user'){
           if(event.type==='revoke_user' && Number(event.user_id)!==Number(uid))return;
-          showToast('Access to this note has changed. Please reopen it.');disconnectRealtime();
-          $('editorModal').hidden=true;document.body.classList.remove('modal-open');state.note=null;loadNotes();
+          await invalidateNote(noteId);
+          showToast('Access to this note has changed. Please reopen it.');
         }
       };
-    }catch(_){}
+    }catch(error){
+      if(!current())return;
+      if(accessChanged(error)){
+        await invalidateNote(noteId);
+        showToast('Access to this note has changed. Please reopen it.');
+      }else retry();
+    }
   }
   function displayRefreshed(note){
     state.note=note;$('editorTitle').value=note.title;$('editorContent').value=note.content;
     setSave('Updated by collaborator','saved');loadNotes();
   }
-  async function syncDrafts(){
-    if(!window.OfflineNotes)return;
+  let draftSync=null;
+  function syncDrafts(){
+    if(!window.OfflineNotes||!navigator.onLine)return;
+    if(!draftSync)draftSync=sendDrafts().finally(()=>{draftSync=null;});
+    return draftSync;
+  }
+  async function sendDrafts(){
     const drafts=await OfflineNotes.drafts(uid);
     if(!drafts.length)return;
     let success=0;
     for(const draft of drafts){
       try{
-        await request('save',{id:draft.id,version:draft.version,title:draft.title,content:draft.content});
-        await OfflineNotes.removeDraft(uid,draft.id);
+        try{
+          await request('save',{id:draft.id,version:draft.version,title:draft.title,content:draft.content});
+        }catch(error){
+          if(error.status!==409)throw error;
+          const latest=(await request('read',{id:draft.id},'GET')).note;
+          const title=mergeText(draft.baseTitle,draft.title,latest.title);
+          const content=mergeText(draft.baseContent,draft.content,latest.content);
+          if(title===null||content===null)throw error;
+          await request('save',{id:draft.id,version:latest.version,title,content});
+        }
+        await OfflineNotes.removeDraft(uid,draft);
+        const note=state.note;
+        if(note?.id===draft.id&&note.title===draft.title&&note.content===draft.content)note.pendingSync=false;
         success++;
-      }catch(e){
-        if(e.status===409){
-          try{
-            const latest=(await request('read',{id:draft.id},'GET')).note;
-            const title=mergeText(draft.baseTitle,draft.title,latest.title);
-            const content=mergeText(draft.baseContent,draft.content,latest.content);
-            if(title===null||content===null)throw new Error('overlapping edits');
-            await request('save',{id:draft.id,version:latest.version,title,content});
-            await OfflineNotes.removeDraft(uid,draft.id);
-            success++;
-            continue;
-          }catch(_){showToast('Offline edits conflict with a newer note. Your local copy has been preserved.');}
+      }catch(error){
+        if([403,404,423].includes(error.status)){
+          await invalidateNote(draft.id,false);
+          showToast('Access to an offline note changed. Its offline copy was removed.');
+        }else if(error.status===409){
+          showToast('Offline edits conflict with a newer note. Your local copy has been preserved.');
         }else showToast('Some offline changes could not sync yet.');
       }
     }
     if(success)showToast(success+' offline note'+(success===1?'':'s')+' synchronized.');
     await loadNotes();
   }
-  window.addEventListener('online',()=>{syncDrafts().catch(()=>{});});
+  async function refreshOfflineList(cachedView){
+    if(!window.OfflineNotes||!navigator.onLine)return;
+    const revision=cacheRevision;
+    const {notes}=await request('list',{view:cachedView},'GET');
+    if(revision===cacheRevision)await OfflineNotes.put(uid+':'+cachedView,notes);
+  }
+  async function reconnectOnline(){
+    try{
+      await state.savePromise;
+      await syncDrafts();
+      await Promise.all(['mine','shared'].map(refreshOfflineList));
+      await loadNotes();
+    }catch(_){}
+    if(state.note?.id)await connectRealtime(state.note.id,true);
+  }
+  window.addEventListener('online',reconnectOnline);
   window.addEventListener('offline',()=>{ $('offlineMessage').hidden=false; });
   loadLabels(); loadNotes();notificationCheck();
+  refreshOfflineList(view==='mine'?'shared':'mine').catch(()=>{});
   if(navigator.onLine)syncDrafts().catch(()=>{});
 })();
