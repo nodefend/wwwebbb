@@ -14,6 +14,15 @@
       if (input.checked) document.documentElement.dataset.theme = input.value;
     });
   });
+  const colorPreview = document.getElementById('defaultColorPreview');
+  const colorPreviewName = document.getElementById('defaultColorName');
+  preferences?.querySelectorAll('input[name="note_color"]').forEach(input => {
+    input.addEventListener('change', () => {
+      if (!input.checked || !colorPreview) return;
+      colorPreview.className = 'default-note-preview note-' + input.value;
+      if (colorPreviewName) colorPreviewName.textContent = input.dataset.colorName || input.value;
+    });
+  });
   document.querySelectorAll('form[action="/logout.php"]').forEach(form => {
     form.addEventListener('submit', async (e) => {
       e.preventDefault();

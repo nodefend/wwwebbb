@@ -128,6 +128,50 @@ function user_prefs(int $userId): array {
     $stmt->execute([$userId]);
     return $stmt->fetch() ?: ['theme' => 'light', 'font_size' => 'medium', 'note_color' => 'cream'];
 }
+
+function note_color_options(): array {
+    return [
+        'cream' => ['name' => 'Vanilla', 'group' => 'Warm neutral'],
+        'peach' => ['name' => 'Apricot', 'group' => 'Warm'],
+        'rose' => ['name' => 'Rosewater', 'group' => 'Warm'],
+        'butter' => ['name' => 'Buttercup', 'group' => 'Warm'],
+        'sage' => ['name' => 'Sage', 'group' => 'Nature'],
+        'mint' => ['name' => 'Mint', 'group' => 'Nature'],
+        'blue' => ['name' => 'Sky', 'group' => 'Cool'],
+        'aqua' => ['name' => 'Aqua', 'group' => 'Cool'],
+        'lilac' => ['name' => 'Lilac', 'group' => 'Soft'],
+        'lavender' => ['name' => 'Lavender', 'group' => 'Soft'],
+        'coral' => ['name' => 'Coral', 'group' => 'Accent'],
+        'slate' => ['name' => 'Mist', 'group' => 'Neutral'],
+    ];
+}
+
+function is_note_color(string $color): bool {
+    return array_key_exists($color, note_color_options());
+}
+
+/*
+ * Earlier local installations stored colors as a five-value ENUM.  Change
+ * those two columns once, without touching notes or user accounts, so an
+ * existing Docker volume can use the expanded palette as well.
+ */
+function ensure_note_color_storage(): void {
+    static $checked = false;
+    if ($checked) return;
+    $checked = true;
+
+    $columns = [
+        ['user_preferences', 'note_color', 'cream'],
+        ['notes', 'color', 'cream'],
+    ];
+    foreach ($columns as [$table, $column, $default]) {
+        $query = db()->prepare('SELECT DATA_TYPE FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND COLUMN_NAME = ?');
+        $query->execute([$table, $column]);
+        if ($query->fetchColumn() === 'enum') {
+            db()->exec("ALTER TABLE `{$table}` MODIFY `{$column}` VARCHAR(24) NOT NULL DEFAULT '{$default}'");
+        }
+    }
+}
 function layout_head(string $title, ?array $currentUser = null): void {
     $prefs = $currentUser ? user_prefs((int)$currentUser['id']) : ['theme' => 'light', 'font_size' => 'medium'];
     $flashMessages = take_flash();

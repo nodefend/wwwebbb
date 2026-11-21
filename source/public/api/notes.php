@@ -3,7 +3,15 @@ require dirname(__DIR__, 2) . '/app/notes.php';
 $u = api_user();
 $uid = (int)$u['id'];
 $action = (string)($_POST['action'] ?? $_GET['action'] ?? 'list');
-if (is_post()) validate_csrf();
+if (is_post()) {
+    if (!$_POST && !$_FILES && (int)($_SERVER['CONTENT_LENGTH'] ?? 0) > 0) {
+        $requestLimit = note_image_limits()['request_bytes'];
+        if ($requestLimit > 0 && (int)$_SERVER['CONTENT_LENGTH'] > $requestLimit) {
+            respond(['error' => 'This upload is too large. Select smaller images or split the batch.'], 413);
+        }
+    }
+    validate_csrf();
+}
 elseif (!in_array($action, ['list', 'read', 'labels', 'notifications', 'share_list', 'ws_token'], true)) respond(['error' => 'Method not allowed.'], 405);
 $id = (int)($_POST['id'] ?? $_GET['id'] ?? 0);
 
@@ -11,7 +19,10 @@ switch ($action) {
 case 'list':
     $view = (string)($_GET['view'] ?? 'mine');
     $query = trim((string)($_GET['q'] ?? ''));
-    $label = (int)($_GET['label'] ?? 0);
+    $labelQuery = $_GET['labels'] ?? $_GET['label'] ?? '';
+    $selectedLabels = is_string($labelQuery)
+        ? array_unique(array_filter(array_map('intval', explode(',', $labelQuery))))
+        : [];
     if ($view === 'shared') {
         $s = db()->prepare('SELECT n.*,u.display_name owner_name,u.email owner_email,s.permission shared_permission,s.created_at shared_at,
             (SELECT COUNT(*) FROM note_images i WHERE i.note_id=n.id) image_count,
@@ -44,7 +55,7 @@ case 'list':
         $n['permission'] = $view === 'shared' ? $n['shared_permission'] : 'owner';
         $preview = note_preview($n);
         $preview['labels'] = $labelsByNote[(int)$n['id']] ?? [];
-        if ($label && !in_array($label, array_column($preview['labels'], 'id'), true)) continue;
+        if (array_diff($selectedLabels, array_column($preview['labels'], 'id'))) continue;
         if ($query !== '') {
             if (!$preview['unlocked']) continue;
             $hasText = fn($text) => function_exists('mb_stripos')
@@ -64,6 +75,7 @@ case 'create':
     $title = (string)($_POST['title'] ?? ''); $content = (string)($_POST['content'] ?? '');
     if (text_len($title) > 250 || strlen($content) > 1024*1024) respond(['error' => 'Note is too long.'], 422);
     $prefs = user_prefs($uid);
+    ensure_note_color_storage();
     $q = db()->prepare('INSERT INTO notes (owner_id,title,content,color) VALUES (?,?,?,?)');
     $q->execute([$uid,$title,$content,$prefs['note_color']]);
     $created = (int)db()->lastInsertId();
@@ -146,20 +158,48 @@ case 'images_upload':
     must_note($id,$uid,'edit');
     if (!isset($_FILES['images'])) respond(['error'=>'No images selected.'],422);
     $files = $_FILES['images'];
-    if (!is_array($files['name']) || count($files['name']) > 10) respond(['error'=>'Select up to 10 images.'],422);
+    $limits = note_image_limits();
+    if (!is_array($files['name']) || count($files['name']) > $limits['count']) {
+        respond(['error' => 'Select up to ' . $limits['count'] . ' images.'], 422);
+    }
+    if (array_sum($files['size']) > $limits['batch_bytes']) {
+        respond(['error' => 'The selected images are too large together. Split them into smaller batches.'], 413);
+    }
     $uploaded = [];
+    $rejected = [];
     $types = ['image/jpeg'=>'jpg','image/png'=>'png','image/webp'=>'webp','image/gif'=>'gif'];
     foreach ($files['name'] as $i => $name) {
-        if ($files['error'][$i] !== UPLOAD_ERR_OK || $files['size'][$i] > 5*1024*1024) continue;
+        $error = $files['error'][$i];
+        if ($error === UPLOAD_ERR_INI_SIZE || $error === UPLOAD_ERR_FORM_SIZE || $files['size'][$i] > $limits['file_bytes']) {
+            $rejected[] = ['name' => $name, 'reason' => 'Image is too large.'];
+            continue;
+        }
+        if ($error !== UPLOAD_ERR_OK) {
+            $rejected[] = ['name' => $name, 'reason' => 'Upload did not complete.'];
+            continue;
+        }
         $tmp = $files['tmp_name'][$i]; $mime = (new finfo(FILEINFO_MIME_TYPE))->file($tmp);
-        if (!isset($types[$mime]) || !@getimagesize($tmp)) continue;
+        if (!isset($types[$mime]) || !@getimagesize($tmp)) {
+            $rejected[] = ['name' => $name, 'reason' => 'Invalid image.'];
+            continue;
+        }
         $filename = bin2hex(random_bytes(16)) . '.' . $types[$mime];
-        if (!move_uploaded_file($tmp, ROOT . '/storage/uploads/' . $filename)) continue;
-        db()->prepare('INSERT INTO note_images (note_id,filename,mime) VALUES (?,?,?)')->execute([$id,$filename,$mime]);
-        $uploaded[] = (int)db()->lastInsertId();
+        $path = ROOT . '/storage/uploads/' . $filename;
+        if (!move_uploaded_file($tmp, $path)) {
+            $rejected[] = ['name' => $name, 'reason' => 'Could not store the image.'];
+            continue;
+        }
+        try {
+            db()->prepare('INSERT INTO note_images (note_id,filename,mime) VALUES (?,?,?)')->execute([$id,$filename,$mime]);
+            $uploaded[] = (int)db()->lastInsertId();
+        } catch (PDOException $e) {
+            @unlink($path);
+            error_log('Note image insert: ' . $e->getMessage());
+            $rejected[] = ['name' => $name, 'reason' => 'Could not attach the image.'];
+        }
     }
-    if (!$uploaded) respond(['error'=>'No valid images were uploaded (max. 5 MB each).'],422);
-    respond(['ok'=>true,'ids'=>$uploaded]);
+    if (!$uploaded) respond(['error' => 'No images were attached.', 'rejected' => $rejected], 422);
+    respond(['ok' => true, 'ids' => $uploaded, 'rejected' => $rejected]);
 case 'image_delete':
     $imageId = (int)($_POST['image_id'] ?? 0);
     $q = db()->prepare('SELECT filename,note_id FROM note_images WHERE id=?'); $q->execute([$imageId]);
@@ -221,3 +261,6 @@ case 'ws_token':
 default:
     respond(['error'=>'Unknown action.'],404);
 }
+
+
+
