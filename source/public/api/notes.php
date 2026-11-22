@@ -143,15 +143,55 @@ case 'label_attach':
     respond(['ok'=>true]);
 
 case 'lock':
-    $n = must_note($id,$uid,'owner',false);
     $mode = post_string('mode'); $old = (string)($_POST['old_password'] ?? '');
     $new = (string)($_POST['password'] ?? ''); $confirm = (string)($_POST['confirm'] ?? '');
     if (!in_array($mode,['enable','change','disable'],true)) respond(['error'=>'Invalid action.'], 422);
-    if ($mode === 'enable' && $n['locked_hash']) respond(['error'=>'Note is already locked.'], 409);
-    if ($mode !== 'enable' && (!$n['locked_hash'] || !password_verify($old,$n['locked_hash']))) respond(['error'=>'Incorrect current note password.'], 403);
-    if ($mode !== 'disable' && (!valid_password($new) || $new !== $confirm)) respond(['error'=>'Enter the new password twice (8–72 bytes).'], 422);
-    $hash = $mode === 'disable' ? null : password_hash($new,PASSWORD_BCRYPT);
-    db()->prepare('UPDATE notes SET locked_hash=?,version=version+1 WHERE id=?')->execute([$hash,$id]);
+    if ($mode !== 'disable' && (!valid_password($new) || $new !== $confirm || str_contains($new, "\0"))) {
+        respond(['error'=>'Enter the new password twice (8–72 bytes).'], 422);
+    }
+    $db = db();
+    $db->beginTransaction();
+    try {
+        // Serialize note password changes by owner, including requests from different sessions.
+        $owner = $db->prepare('SELECT id FROM users WHERE id=? FOR UPDATE');
+        $owner->execute([$uid]);
+        $owner->closeCursor();
+
+        $n = must_note($id, $uid, 'owner', false);
+        if ($mode === 'enable' && $n['locked_hash']) {
+            $db->rollBack();
+            respond(['error'=>'Note is already locked.'], 409);
+        }
+        if ($mode !== 'enable' && (!$n['locked_hash'] || !password_verify($old, $n['locked_hash']))) {
+            $db->rollBack();
+            respond(['error'=>'Incorrect current note password.'], 403);
+        }
+
+        $hash = null;
+        if ($mode !== 'disable') {
+            $others = $db->prepare('SELECT locked_hash FROM notes WHERE owner_id=? AND id<>? AND locked_hash IS NOT NULL');
+            $others->execute([$uid, $id]);
+            foreach ($others->fetchAll(PDO::FETCH_COLUMN) as $otherHash) {
+                if (password_verify($new, $otherHash)) {
+                    $db->rollBack();
+                    respond(['error'=>'This password is already used by another note. Choose a different password.'], 422);
+                }
+            }
+            $hash = password_hash($new, PASSWORD_BCRYPT);
+        }
+
+$update = $db->prepare('UPDATE notes SET locked_hash=?,version=version+1 WHERE id=? AND owner_id=?');
+        $update->execute([$hash, $id, $uid]);
+        if ($update->rowCount() !== 1) {
+            $db->rollBack();
+            respond(['error'=>'Note not found or access denied.'], 404);
+        }
+        $db->commit();
+    } catch (PDOException $error) {
+        if ($db->inTransaction()) $db->rollBack();
+        error_log('Note password update: ' . $error->getMessage());
+        respond(['error'=>'Could not update the note password. Please try again.'], 500);
+    }
     unset($_SESSION['unlocked_notes'][$id]);
     realtime_event(['type'=>'note_access_changed','note_id'=>$id]);
     respond(['ok'=>true]);
@@ -300,6 +340,3 @@ case 'ws_token':
 default:
     respond(['error'=>'Unknown action.'],404);
 }
-
-
-
