@@ -180,7 +180,7 @@ case 'lock':
             $hash = password_hash($new, PASSWORD_BCRYPT);
         }
 
-$update = $db->prepare('UPDATE notes SET locked_hash=?,version=version+1 WHERE id=? AND owner_id=?');
+        $update = $db->prepare('UPDATE notes SET locked_hash=?,version=version+1 WHERE id=? AND owner_id=?');
         $update->execute([$hash, $id, $uid]);
         if ($update->rowCount() !== 1) {
             $db->rollBack();
@@ -340,3 +340,4 @@ case 'ws_token':
 default:
     respond(['error'=>'Unknown action.'],404);
 }
+

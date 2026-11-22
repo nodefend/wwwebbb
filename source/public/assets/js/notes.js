@@ -474,12 +474,18 @@
     if(!ensureNote())return;
     const locked=state.note.locked;
     const optionHtml=locked?'<label>Action<select name="mode"><option value="change">Change password</option><option value="disable">Turn off lock</option></select></label><label>Current password<input name="old_password" type="password" required></label>':'<input type="hidden" name="mode" value="enable">';
-    const fields='<div id="newLockFields"><label>New password<input type="password" name="password" minlength="8" maxlength="72"></label><label>Confirm password<input type="password" name="confirm" minlength="8" maxlength="72"></label></div>';
-    openDialog(locked?'Note password settings':'Lock this note',dialogForm('<p>Each note has its own password. A locked note needs a password before it can be opened, edited, or deleted.</p>'+optionHtml+fields,'Apply'),async form=>{
+    const fields='<div id="newLockFields"><label>New password<input type="password" name="password" minlength="8" maxlength="72" aria-describedby="lockPasswordError"></label><label>Confirm password<input type="password" name="confirm" minlength="8" maxlength="72" aria-describedby="lockPasswordError"></label></div>';
+    const errorBox='<div id="lockPasswordError" class="form-alert lock-password-error" role="alert" hidden></div>';
+    function setLockError(message=''){
+      feedback.hidden=!message;
+      feedback.textContent=message;
+    }
+    openDialog(locked?'Note password settings':'Lock this note',dialogForm('<p>Each note has its own password. A locked note needs a password before it can be opened, edited, or deleted.</p>'+optionHtml+fields+errorBox,'Apply'),async form=>{
       const note=state.note;
       const submit=form.querySelector('[type="submit"]');
       if(!note||submit.disabled)return;
-      if(!navigator.onLine){showToast('Connect to change note password settings.');return;}
+      setLockError();
+      if(!navigator.onLine){setLockError('Connect to change note password settings.');return;}
       const payload={id:note.id,mode:field(form,'mode'),old_password:field(form,'old_password'),password:field(form,'password'),confirm:field(form,'confirm')};
       submit.disabled=true;
       try{
@@ -488,11 +494,18 @@
         closeDialog();
         const removed=await invalidateNote(note.id);
         showToast(removed?'Password settings updated.':'Password settings updated. The offline copy could not be removed.');
-      }catch(e){showToast(e.message);}
+      }catch(e){
+        if(!modal.hidden&&form.isConnected)setLockError(e.message);
+      }
       finally{submit.disabled=false;}
     });
-    const selector=$('dialogBody').querySelector('[name="mode"]');
-    selector?.addEventListener('change',()=>{ $('dialogBody').querySelector('#newLockFields').hidden=selector.value==='disable'; });
+    const form=$('dialogBody').querySelector('form');
+    const feedback=form.querySelector('#lockPasswordError');
+    form.addEventListener('input',()=>setLockError());
+    form.elements.mode.addEventListener('change',event=>{
+      form.querySelector('#newLockFields').hidden=event.target.value==='disable';
+      setLockError();
+    });
   });
 
   async function showShares(){
