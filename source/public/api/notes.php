@@ -94,7 +94,7 @@ case 'save':
     $q = db()->prepare('UPDATE notes SET title=?,content=?,version=version+1,updated_at=UTC_TIMESTAMP() WHERE id=? AND version=?');
     $q->execute([$title,$content,$id,$version]);
     if ($q->rowCount() !== 1) respond(['error' => 'This note was changed elsewhere. Copy your edits before refreshing.', 'conflict' => true], 409);
-    realtime_event(['type'=>'note_updated','note_id'=>$id,'by'=>$uid]);
+    realtime_event(['type'=>'note_updated','note_id'=>$id,'by'=>$uid,'version'=>$version+1]);
     respond(['ok'=>true,'version'=>$version+1]);
 
 case 'delete':
@@ -333,11 +333,22 @@ case 'ws_token':
     $secret = (string)env_value('WS_SHARED_SECRET','');
     $public = (string)env_value('WS_PUBLIC_URL','');
     if ($secret === '' || $public === '') respond(['enabled'=>false]);
-    $data = rtrim(strtr(base64_encode(json_encode(['user_id'=>$uid,'note_id'=>$id,'expires'=>time()+50,'lock_fp'=>hash('sha256',(string)$n['locked_hash'])])),'+/','-_'),'=');
+    $expires = time() + 50;
+    if ($n['locked_hash'] !== null) {
+        $expires = min($expires, (int)$_SESSION['unlocked_notes'][$id]['until']);
+    }
+    $data = rtrim(strtr(base64_encode(json_encode([
+        'user_id'=>$uid, 'note_id'=>$id, 'expires'=>$expires,
+        'lock_fp'=>hash('sha256',(string)$n['locked_hash'])
+    ])),'+/','-_'),'=');
     $sig = hash_hmac('sha256',$data,$secret);
     respond(['enabled'=>true,'url'=>$public,'token'=>$data.'.'.$sig]);
 
 default:
     respond(['error'=>'Unknown action.'],404);
 }
+
+
+
+
 

@@ -8,4 +8,9 @@ $noteId = (int)($_GET['note_id'] ?? 0);
 $n = $noteId && $userId ? note_rights($noteId,$userId) : null;
 $expectedFingerprint = hash('sha256', (string)($n['locked_hash'] ?? ''));
 $fingerprint = (string)($_GET['lock_fp'] ?? '');
-respond(['allowed'=>(bool)$n && hash_equals($expectedFingerprint,$fingerprint)]);
+$allowed = $n && hash_equals($expectedFingerprint, $fingerprint);
+respond([
+    'allowed' => $allowed,
+    'can_edit' => $allowed && in_array($n['permission'], ['owner', 'edit'], true)
+]);
+
