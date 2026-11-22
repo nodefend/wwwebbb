@@ -7,7 +7,8 @@ const secret = process.env.WS_SHARED_SECRET || '';
 const port = Number(process.env.PORT || 3001);
 const apiUrl = process.env.WS_AUTH_URL || 'http://app/api/ws-authorize.php';
 if (!secret) throw new Error('Set WS_SHARED_SECRET before starting the realtime server.');
-const maxDraftFrame = 8 * 1024;
+const maxNoteBytes = 1024 * 1024;
+const maxDraftFrame = 6 * maxNoteBytes + 4096;
 const wss = new WebSocketServer({noServer: true, maxPayload: maxDraftFrame});
 const rooms = new Map();
 
@@ -67,13 +68,17 @@ function receiveDraft(client, raw, isBinary) {
 
   let draft;
   try { draft = JSON.parse(raw.toString()); } catch (_) { return; }
+  const change = draft?.change;
   if (!draft || draft.type !== 'draft' || !Number.isSafeInteger(draft.version) || draft.version < 1 ||
       typeof draft.title !== 'string' || [...draft.title].length > 250 ||
-      typeof draft.content !== 'string' || draft.content.length > 310) return;
+      !change || !Number.isSafeInteger(change.start) || !Number.isSafeInteger(change.end) ||
+      change.start < 0 || change.end < change.start || change.end > maxNoteBytes ||
+      typeof change.value !== 'string' || Buffer.byteLength(change.value,'utf8') > maxNoteBytes) return;
 
   client.sentDraft = true;
   sendDraftToEditors(client, {
-    type: 'draft', version: draft.version, title: draft.title, content: draft.content
+    type: 'draft', version: draft.version, title: draft.title,
+    change: {start: change.start, end: change.end, value: change.value}
   });
 }
 const server = http.createServer((req,res)=>{
@@ -125,4 +130,3 @@ server.on('upgrade',async(req,socket,head)=>{
   });
 });
 server.listen(port,'0.0.0.0',()=>console.log(`Nếp WS server listening on ${port}`));
-

@@ -18,14 +18,41 @@
   let dialogOpener=null;
   let draftTimer=0;
   let draftSentAt=-Infinity;
+  let liveProjection=null;
+  let apiUnavailable=false;
+  let apiRetryTimer=0;
+  let recovering=null;
   const liveDrafts=new Map();
   const savedDraftVersions=new Map();
   const showToast = (message) => {
     const node=$('toast'); node.textContent=message; node.classList.add('show');
     clearTimeout(toastTimer); toastTimer=setTimeout(()=>node.classList.remove('show'),3600);
   };
+  const canReachApi=()=>navigator.onLine&&!apiUnavailable;
+  function unavailableError(){
+    if(!apiUnavailable)disconnectRealtime();
+    apiUnavailable=true;
+    const banner=$('offlineMessage');
+    banner.textContent=navigator.onLine
+      ? 'Cannot reach the server. Showing notes saved on this device.'
+      : 'You are offline. Showing the notes saved on this device.';
+    banner.hidden=false;
+    if(navigator.onLine&&!apiRetryTimer){
+      apiRetryTimer=setTimeout(async()=>{
+        await recovering;
+        apiRetryTimer=0;
+        reconnectOnline();
+      },3000);
+    }
+    return Object.assign(new Error('Cannot reach the notes server. Check your connection.'),{unavailable:true});
+  }
+  function redirectToLogin(){
+    if(localStorage.getItem('nep_last_user')===uid)localStorage.removeItem('nep_last_user');
+    location.assign('/login.php');
+  }
   const request = async (action, payload={}, method='POST') => {
     let url='/api/notes.php'; const options={method,credentials:'same-origin'};
+    if(method==='GET'||action==='save')options.signal=AbortSignal.timeout?.(8000);
     if (method==='GET') {url += '?' + new URLSearchParams({...payload,action});}
     else {
       const fd = payload instanceof FormData ? payload : new FormData();
@@ -33,8 +60,14 @@
       fd.append('action',action); fd.append('csrf',csrf); options.body=fd;
     }
     let response;
-    try {response=await fetch(url,options);} catch (err) {throw new Error('You seem to be offline. Check your connection.');}
-    let json; try{json=await response.json();}catch(_){throw new Error('Something went wrong. Please reload the page.');}
+    try {response=await fetch(url,options);} catch (_) {throw unavailableError();}
+    if([502,503,504].includes(response.status))throw unavailableError();
+    let json;
+    try{json=await response.json();}
+    catch(error){
+      if(response.ok&&['TimeoutError','AbortError','TypeError'].includes(error.name))throw unavailableError();
+      throw Object.assign(new Error('Something went wrong. Please reload the page.'),{status:response.status});
+    }
     if(!response.ok){const error=new Error(json.error || 'Request failed.');error.status=response.status;error.details=json;throw error;}
     return json;
   };
@@ -197,8 +230,10 @@
     const q=$('searchNotes').value.trim();
     const labels=state.selectedLabels.join(',');
     try{
+      if(!canReachApi())throw unavailableError();
       const data=await request('list',{view,q,labels},'GET');
       if(seq!==state.listing)return;
+      if(!canReachApi())throw unavailableError();
       state.notes=data.notes;
       renderNotes();
       $('offlineMessage').hidden=true;
@@ -208,11 +243,10 @@
     }catch(e){
       if(seq!==state.listing)return;
       if(e.status===401){
-        if(localStorage.getItem('nep_last_user')===uid)localStorage.removeItem('nep_last_user');
-        location.assign('/login.php');
+        redirectToLogin();
         return;
       }
-      $('offlineMessage').hidden=navigator.onLine;
+      if(!e.unavailable){showToast(e.message);return;}
       if(window.OfflineNotes){
         try{
           const cached=await OfflineNotes.withDrafts(uid,view);
@@ -266,6 +300,7 @@
 
   function displayEditor(note, opener){
     editorOpener=opener;
+    liveProjection=null;
     state.note=note; state.dirty=false; state.changes=0;
     $('editorTitle').value=note.title||''; $('editorContent').value=note.content||'';
     $('editorTitle').readOnly=note.permission==='view'; $('editorContent').readOnly=note.permission==='view';
@@ -286,26 +321,47 @@
     if(note.id) connectRealtime(note.id);
   }
   const blankNote = () => ({id:null,title:'',content:'',color:'paper-ivory',permission:'owner',version:0,images:[],locked:false,pinned:false,labels:[],shares:[]});
-  function createNote(event){if(!navigator.onLine){showToast('Connect to the internet to write a new note.');return;}displayEditor(blankNote(),event.currentTarget);}
+  function createNote(event){if(!canReachApi()){showToast('Connect to the notes server to write a new note.');return;}displayEditor(blankNote(),event.currentTarget);}
   $('newNoteBtn')?.addEventListener('click',createNote);
   $('emptyNewBtn')?.addEventListener('click',createNote);
+  async function openCachedNote(id,opener){
+    try{
+      const notes=await window.OfflineNotes?.withDrafts(uid,view);
+      const cached=notes?.find(note=>note.id===id&&!note.locked);
+      if(cached){
+        displayEditor({...cached,images:[],shares:[]},opener);
+        setSave(cached.pendingSync?'Saved on this device · waiting for connection':cached.permission==='view'?'Offline · view only':'Offline · changes stay on this device','saving');
+        return;
+      }
+    }catch(_){}
+    showToast('This note is not available offline.');
+  }
   async function openNote(id, opener){
-    if(!navigator.onLine){
-      const cached=state.notes.find(n=>Number(n.id)===Number(id));
-      if(!cached||cached.locked){showToast('This note is not available offline.');return;}
-      displayEditor({...cached,images:[],shares:[]},opener);
-      setSave(cached.pendingSync?'Saved on this device · waiting for connection':cached.permission==='view'?'Offline · view only':'Offline · changes stay on this device','saving');
+    if(!canReachApi()){
+      await openCachedNote(id,opener);
       return;
     }
     try{
       const data=await request('read',{id},'GET'); displayEditor(data.note,opener);
     }catch(error){
-      if(error.status===423){
+      if(error.unavailable){
+        await openCachedNote(id,opener);
+      }else if(error.status===401){
+        redirectToLogin();
+      }else if(error.status===423){
+        await invalidateNote(id,false);
         unlockNote(id,async()=>{
           await loadNotes();
           await openNote(id,opener);
         });
-      }else showToast(error.message);
+      }else{
+        if([403,404].includes(error.status)){
+          await invalidateNote(id,false);
+          state.notes=state.notes.filter(note=>note.id!==id);
+          renderNotes();
+        }
+        showToast(error.message);
+      }
     }
   }
   function editChanged(){
@@ -316,6 +372,12 @@
   }
   $('editorTitle').addEventListener('input',editChanged);
   $('editorContent').addEventListener('input',editChanged);
+  for(const field of [$('editorTitle'),$('editorContent')]){
+    field.addEventListener('focus',restoreSavedEditor);
+    field.addEventListener('beforeinput',restoreSavedEditor);
+    field.addEventListener('compositionstart',restoreSavedEditor);
+    field.addEventListener('blur',()=>queueMicrotask(renderLiveDraft));
+  }
   window.addEventListener('beforeunload',event=>{
     if(!state.note||!state.dirty)return;
     event.preventDefault();
@@ -336,28 +398,31 @@
     });
     return state.savePromise;
   }
+  async function saveLocalDraft(note,payload,currentChanges){
+    if(!note.id||note.locked||note.permission==='view'||!window.OfflineNotes){
+      setSave('Connect to save this note','error');
+      return;
+    }
+    const draft={id:note.id,version:note.version,baseTitle:note.title,baseContent:note.content,...payload};
+    await OfflineNotes.saveDraft(uid,draft);
+    note.title=draft.title;note.content=draft.content;note.pendingSync=true;
+    if(state.note===note&&currentChanges===state.changes){
+      state.dirty=false;
+      setSave('Saved on this device · waiting for connection','saving');
+    }
+    state.notes=state.notes.map(n=>n.id===draft.id?{...n,title:draft.title,content:draft.content,pendingSync:true}:n);
+    renderNotes();
+    showToast('Changes saved locally. They will sync when you reconnect.');
+  }
   async function saveChanges(note,currentChanges){
     const payload={title:$('editorTitle').value,content:$('editorContent').value};
     try{
-      if(!navigator.onLine){
-        if(!note.id||note.locked||!window.OfflineNotes){
-          setSave('Connect to save this note','error');
-          return;
-        }
-        const draft={id:note.id,version:note.version,baseTitle:note.title,baseContent:note.content,...payload};
-        await OfflineNotes.saveDraft(uid,draft);
-        note.title=draft.title;note.content=draft.content;note.pendingSync=true;
-        if(state.note===note&&currentChanges===state.changes){
-          state.dirty=false;
-          setSave('Saved on this device · waiting for connection','saving');
-        }
-        state.notes=state.notes.map(n=>n.id===draft.id?{...n,title:draft.title,content:draft.content,pendingSync:true}:n);
-        renderNotes();
-        showToast('Changes saved locally. They will sync when you reconnect.');
-        return;
-      }
       if(draftSync)await draftSync;
       if(state.note!==note)return;
+      if(!canReachApi()){
+        await saveLocalDraft(note,payload,currentChanges);
+        return;
+      }
       if(note.pendingSync){
         setSave('Offline draft needs attention','error');
         showToast('Your offline draft could not sync. Keep a copy before refreshing.');
@@ -394,6 +459,11 @@
       await loadNotes();
     }catch(e){
       if(state.note!==note)return;
+      if(e.unavailable){
+        try{await saveLocalDraft(note,payload,currentChanges);}
+        catch(_){setSave('Could not save draft on this device','error');}
+        return;
+      }
       if(e.status===423){
         requestEditorUnlock(note);
         return;
@@ -647,7 +717,7 @@
       const submit=form.querySelector('[type="submit"]');
       if(!note||submit.disabled)return;
       setLockError();
-      if(!navigator.onLine){setLockError('Connect to change note password settings.');return;}
+      if(!canReachApi()){setLockError('Connect to change note password settings.');return;}
       const payload={id:note.id,mode:field(form,'mode'),old_password:field(form,'old_password'),password:field(form,'password'),confirm:field(form,'confirm')};
       submit.disabled=true;
       try{
@@ -716,20 +786,64 @@
       $('markNotifications').addEventListener('click',async()=>{await request('notifications_read');holder.hidden=true;});
     }catch(_){}
   }
+  function setProjectedValue(field,value,previous,next){
+    if(field.value===value)return;
+    const positionInNote=position=>{
+      if(previous&&position>previous.start){
+        const end=previous.start+previous.value.length;
+        position=position>=end?position+previous.end-end:previous.start;
+      }
+      if(next&&position>next.start){
+        position=position>=next.end?position+next.value.length-(next.end-next.start):next.start;
+      }
+      return position;
+    };
+    const focused=document.activeElement===field;
+    const start=focused?positionInNote(field.selectionStart):0;
+    const end=focused?positionInNote(field.selectionEnd):0;
+    const scrollTop=field.scrollTop;
+    field.value=value;
+    if(focused)field.setSelectionRange(start,end);
+    field.scrollTop=scrollTop;
+  }
+  function restoreSavedEditor(){
+    if(!liveProjection||!state.note)return;
+    setProjectedValue($('editorTitle'),state.note.title,liveProjection.title,null);
+    setProjectedValue($('editorContent'),state.note.content,liveProjection.change,null);
+    liveProjection=null;
+    if($('saveIndicator').dataset.status==='live')setSave('All changes saved','saved');
+  }
   function renderLiveDraft(){
-    const panel=$('editorLiveDraft');
-    if(!panel)return;
-    const draft=[...liveDrafts.values()].at(-1);
-    const preview=$('liveDraftContent');
-    panel.hidden=!draft;
-    $('liveDraftTitle').textContent=draft?.title||'';
-    preview.textContent=draft?.content||'';
-    preview.scrollTop=preview.scrollHeight;
+    const note=state.note;
+    if(!note||state.dirty||note.pendingSync||note.needsUnlock||note.permission==='view')return;
+    const title=$('editorTitle');
+    const content=$('editorContent');
+    const draft=[...liveDrafts.values()].reverse().find(item=>item.version===note.version&&item.change);
+    const base=note.content.replace(/\r\n?/g,'\n');
+    if(!draft||draft.change.end>base.length){
+      restoreSavedEditor();
+      return;
+    }
+    const {start,end,value}=draft.change;
+    const titleChange=liveChange(note.title,draft.title);
+    setProjectedValue(title,draft.title,liveProjection?.title,titleChange);
+    setProjectedValue(content,base.slice(0,start)+value+base.slice(end),liveProjection?.change,draft.change);
+    liveProjection={title:titleChange,change:draft.change};
+    setSave('Live update','live');
+  }
+  function liveChange(base, content){
+    let start=0, baseEnd=base.length, contentEnd=content.length;
+    while(start<baseEnd&&start<contentEnd&&base[start]===content[start])start++;
+    while(baseEnd>start&&contentEnd>start&&base[baseEnd-1]===content[contentEnd-1]){
+      baseEnd--;
+      contentEnd--;
+    }
+    return {start,end:baseEnd,value:content.slice(start,contentEnd)};
   }
   function publishDraft(){
     const socket=state.socket;
     const note=state.note;
-    if(!state.dirty||!note?.id||note.needsUnlock||note.permission==='view'||
+    if(!state.dirty||!note?.id||note.needsUnlock||note.pendingSync||note.permission==='view'||
         !socket?.canSendDraft||socket.readyState!==WebSocket.OPEN)return;
 
     // Send ordinary typing immediately and batch closely spaced key events.
@@ -744,12 +858,11 @@
     clearTimeout(draftTimer);
     draftTimer=0;
     if(socket.bufferedAmount>8*1024)return;
-    const field=$('editorContent');
-    const start=Math.max(0,field.selectionEnd-260);
-    const end=field.selectionEnd+48;
-    const content=(start>0?'…':'')+field.value.slice(start,end)+(end<field.value.length?'…':'');
+    const content=$('editorContent').value;
+    if(content.length>1024*1024)return;
     socket.send(JSON.stringify({
-      type:'draft',version:note.version,title:$('editorTitle').value,content
+      type:'draft',version:note.version,title:$('editorTitle').value,
+      change:liveChange(note.content.replace(/\r\n?/g,'\n'),content)
     }));
     draftSentAt=performance.now();
   }
@@ -760,7 +873,7 @@
     draftSentAt=-Infinity;
     liveDrafts.clear();
     savedDraftVersions.clear();
-    renderLiveDraft();
+    restoreSavedEditor();
     ++state.socketAttempt;
     const socket=state.socket;
     state.socket=null;
@@ -791,11 +904,11 @@
   const accessChanged=error=>[401,403,404,423].includes(error.status);
   async function connectRealtime(noteId,refresh=false){
     disconnectRealtime();
-    if(!navigator.onLine||state.note?.id!==noteId||state.note.needsUnlock)return;
+    if(!canReachApi()||state.note?.id!==noteId||state.note.needsUnlock)return;
     const attempt=state.socketAttempt;
     const current=()=>state.socketAttempt===attempt&&state.note?.id===noteId;
     const retry=(delay=3000)=>{
-      if(current()&&navigator.onLine)state.reconnect=setTimeout(()=>connectRealtime(noteId,true),delay);
+      if(current()&&canReachApi())state.reconnect=setTimeout(()=>connectRealtime(noteId,true),delay);
     };
     try{
       if(refresh){
@@ -815,7 +928,7 @@
         if(state.socket!==ws)return;
         state.socket=null;
         liveDrafts.clear();
-        renderLiveDraft();
+        restoreSavedEditor();
         retry(event.code===4000?0:3000);
       };
       ws.onmessage=async e=>{
@@ -840,8 +953,7 @@
           for(const [id,draft] of liveDrafts){
             if(draft.by===event.by&&draft.version<(event.version??Infinity))liveDrafts.delete(id);
           }
-          renderLiveDraft();
-          if(event.by===Number(uid))return;
+          if(event.by===Number(uid)){renderLiveDraft();return;}
           if(state.dirty||state.note.pendingSync){
             if($('saveIndicator').dataset.status!=='error'){
               setSave('Collaborator updated · draft kept','saving');
@@ -853,6 +965,7 @@
             }catch(error){
               if(current()&&error.status===423&&state.dirty)requestEditorUnlock(state.note);
               else if(current()&&accessChanged(error))await invalidateNote(noteId);
+              else if(current())renderLiveDraft();
             }
           }
         }else if(event.type==='note_access_changed'&&state.dirty&&!state.note.pendingSync){
@@ -877,12 +990,15 @@
     const indicator=$('saveIndicator');
     const message=note.version===state.note.version&&indicator.dataset.status==='saved'
       ? indicator.textContent : 'Updated by collaborator';
+    liveProjection=null;
     state.note=note;$('editorTitle').value=note.title;$('editorContent').value=note.content;
-    setSave(message,'saved');loadNotes();
+    setSave(message,'saved');
+    renderLiveDraft();
+    loadNotes();
   }
   let draftSync=null;
   function syncDrafts(){
-    if(!window.OfflineNotes||!navigator.onLine)return;
+    if(!window.OfflineNotes||!canReachApi())return;
     if(!draftSync)draftSync=sendDrafts().finally(()=>{draftSync=null;});
     return draftSync;
   }
@@ -918,6 +1034,7 @@
         }
         success++;
       }catch(error){
+        if(error.unavailable)break;
         if(error.details?.code==='csrf_invalid'||error.status===401){
           showToast('Sign in again to sync your offline changes. Your draft is still on this device.');
           break;
@@ -933,28 +1050,48 @@
     await loadNotes();
   }
   async function refreshOfflineList(cachedView){
-    if(!window.OfflineNotes||!navigator.onLine)return;
+    if(!window.OfflineNotes||!canReachApi())return;
     const revision=cacheRevision;
     const {notes}=await request('list',{view:cachedView},'GET');
-    if(revision===cacheRevision)await OfflineNotes.put(uid+':'+cachedView,notes);
+    if(canReachApi()&&revision===cacheRevision)await OfflineNotes.put(uid+':'+cachedView,notes);
   }
-  async function reconnectOnline(){
+  function reconnectOnline(){
+    if(!navigator.onLine)return;
+    if(!recovering)recovering=restoreConnection().finally(()=>{recovering=null;});
+    return recovering;
+  }
+  async function restoreConnection(){
+    clearTimeout(apiRetryTimer);
+    apiRetryTimer=0;
+    if(apiUnavailable){
+      try{await request('labels',{},'GET');}
+      catch(error){
+        if(error.status===401)redirectToLogin();
+        else if(!error.unavailable)showToast(error.message);
+        return;
+      }
+      if(!navigator.onLine)return;
+      apiUnavailable=false;
+      $('offlineMessage').hidden=true;
+    }
     try{
       await state.savePromise;
       await syncDrafts();
       await Promise.all(['mine','shared'].map(refreshOfflineList));
       await loadNotes();
     }catch(_){}
-    if(state.note?.id){
+    if(canReachApi()&&state.note?.id){
       if(state.dirty)saveNow();
       await connectRealtime(state.note.id,true);
     }
   }
   window.addEventListener('online',reconnectOnline);
-  window.addEventListener('offline',()=>{ $('offlineMessage').hidden=false; });
+  window.addEventListener('offline',unavailableError);
   loadLabels(); loadNotes();notificationCheck();
   refreshOfflineList(view==='mine'?'shared':'mine').catch(()=>{});
   if(navigator.onLine)syncDrafts().catch(()=>{});
 })();
+
+
 
 

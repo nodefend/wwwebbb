@@ -1,4 +1,4 @@
-const CACHE='nep-static-v9';
+const CACHE='nep-static-v10';
 const ASSETS=['/offline.html','/assets/css/style.css','/assets/js/offline-store.js','/assets/js/app.js','/assets/img/favicon.svg','/assets/img/icon-192.png','/manifest.webmanifest'];
 self.addEventListener('install', event => event.waitUntil(caches.open(CACHE).then(cache=>cache.addAll(ASSETS)).then(()=>self.skipWaiting())));
 self.addEventListener('activate', event => event.waitUntil(
@@ -12,5 +12,3 @@ self.addEventListener('fetch', event => {
     event.respondWith(caches.match(event.request).then(hit=>hit || fetch(event.request)));
   }
 });
-
-

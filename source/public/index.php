@@ -44,11 +44,6 @@ app_shell_start($u, $shared ? 'shared' : 'notes', $shared ? 'Shared notes' : 'My
 <div class="modal-backdrop" id="editorModal" hidden>
   <section class="editor-panel" role="dialog" aria-modal="true" aria-labelledby="editorHeading">
     <div class="editor-top"><span class="editor-caption" id="editorHeading">NOTE</span><span id="saveIndicator" class="save-indicator">Ready</span><button class="close-btn" id="closeEditor" type="button" aria-label="Close editor">×</button></div>
-    <section id="editorLiveDraft" class="editor-live-draft" aria-labelledby="liveDraftHeading" hidden>
-      <h3 id="liveDraftHeading">Collaborator is typing</h3>
-      <div id="liveDraftTitle" class="editor-live-draft-title"></div>
-      <div id="liveDraftContent" class="editor-live-draft-content"></div>
-    </section>
     <div class="editor-main"><input id="editorTitle" class="editor-title" placeholder="Title" maxlength="250" aria-label="Note title"><textarea id="editorContent" class="editor-content" placeholder="Write a note..." aria-label="Note content"></textarea><div id="editorImages" class="editor-images"></div></div>
     <div class="editor-footer">
         <div class="editor-actions">

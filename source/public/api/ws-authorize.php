@@ -13,4 +13,3 @@ respond([
     'allowed' => $allowed,
     'can_edit' => $allowed && in_array($n['permission'], ['owner', 'edit'], true)
 ]);
-
