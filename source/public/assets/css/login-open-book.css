@@ -1,0 +1,639 @@
+.login-open-book {
+  --login-paper: #FAF7ED;
+  --login-moss: #3D523C;
+  --login-olive-dark: #303B28;
+  --login-gold: #D2B47B;
+
+  display: grid;
+  grid-template-columns: minmax(0, 53fr) minmax(0, 47fr);
+  min-height: 100vh;
+  min-height: 100svh;
+  background: var(--login-paper);
+}
+
+.login-open-book .auth-art {
+  position: relative;
+  display: flex;
+  align-items: flex-start;
+  justify-content: flex-start;
+  min-width: 0;
+  min-height: 0;
+  padding: clamp(24px, 4vw, 56px);
+  border: 0;
+  background: var(--login-paper) url("../img/writing-desk.webp") 61% center / cover no-repeat;
+}
+
+.login-open-book .auth-art::after {
+  content: "";
+  position: absolute;
+  inset: 0 0 0 auto;
+  width: 72px;
+  background: linear-gradient(to right, transparent, var(--login-paper));
+  pointer-events: none;
+}
+
+.login-open-book .brand-auth {
+  position: relative;
+  z-index: 1;
+}
+
+.login-open-book .auth-form-side {
+  min-width: 0;
+  min-height: 0;
+  padding: 32px clamp(26px, 4vw, 64px);
+  background: var(--login-paper);
+}
+
+.login-open-book .login-stage {
+  display: grid;
+  gap: 20px;
+  width: min(100%, 468px);
+  min-width: 0;
+}
+
+.login-open-book [data-login-tilt] {
+  min-width: 0;
+  perspective: 950px;
+}
+
+.login-open-book [data-login-face] {
+  transform: translateY(var(--login-lift, 0px))
+             rotateX(var(--login-tilt-x, 0deg))
+             rotateY(var(--login-tilt-y, 0deg))
+             rotateZ(var(--login-note-angle, 0deg));
+  transition: transform 150ms ease-out, box-shadow 180ms ease;
+}
+
+.login-open-book .auth-card {
+  position: relative;
+  width: 100%;
+  min-width: 0;
+  padding: 26px 22px 16px;
+  border: 1px solid #2D3826;
+  border-radius: 27px;
+  background: linear-gradient(145deg, #647054, #46543B 55%, #35412D);
+  box-shadow: 0 18px 32px -10px rgba(39, 44, 28, 0.44),
+              0 5px 9px rgba(39, 44, 28, 0.16),
+              inset 0 2px 2px rgba(255, 255, 255, 0.23),
+              inset 0 -3px 5px rgba(23, 29, 16, 0.23);
+}
+
+.login-open-book .auth-card::before {
+  content: "";
+  position: absolute;
+  inset: 6px;
+  border: 1px solid rgba(33, 45, 27, 0.82);
+  border-radius: 21px;
+  box-shadow: 0 1px 0 rgba(255, 255, 255, 0.14);
+  pointer-events: none;
+}
+
+.login-open-book .auth-card:has(input:focus) {
+  transform: none;
+  transition: box-shadow 180ms ease;
+}
+
+.login-open-book .login-paper {
+  position: relative;
+  min-width: 0;
+  padding: 30px clamp(17px, 3vw, 29px) 25px;
+  border: 1px solid #D8CBB1;
+  border-bottom-width: 5px;
+  border-radius: 9px;
+  background:
+    radial-gradient(circle at 1px 1px, rgba(105, 89, 55, 0.05) 0.5px, transparent 0.8px) 0 0 / 5px 5px,
+    linear-gradient(155deg, #FFFBF0, #F2EAD8);
+  box-shadow: 0 5px 0 #B8AB90, 0 9px 16px rgba(24, 29, 17, 0.3);
+}
+
+.login-open-book .login-paper h1 {
+  color: #2D3827;
+  font-family: Georgia, "Times New Roman", serif;
+}
+
+.login-open-book .auth-subtitle {
+  margin-bottom: 22px;
+}
+
+.login-open-book .form-stack {
+  gap: 14px;
+}
+
+.login-open-book .form-bottom {
+  margin: 18px 0 0;
+}
+
+.login-open-book .login-bow {
+  position: absolute;
+  z-index: 2;
+  top: -9px;
+  right: 26px;
+  width: 92px;
+  height: 45px;
+  filter: drop-shadow(0 3px 3px rgba(22, 29, 16, 0.35));
+  pointer-events: none;
+}
+
+.login-open-book .login-bow::before,
+.login-open-book .login-bow::after,
+.login-open-book .login-bow span {
+  position: absolute;
+  content: "";
+  background: repeating-linear-gradient(0deg, #E0D5B542 0 4px, transparent 4px 8px),
+              repeating-linear-gradient(90deg, #E0D5B56B 0 4px, transparent 4px 8px),
+              linear-gradient(140deg, #7D875C, #465434);
+}
+
+.login-open-book .login-bow::before,
+.login-open-book .login-bow::after {
+  top: 5px;
+  width: 48px;
+  height: 34px;
+}
+
+.login-open-book .login-bow::before {
+  left: 0;
+  clip-path: polygon(0 0, 100% 39%, 100% 66%, 9% 100%, 15% 55%);
+  transform: rotate(9deg);
+}
+
+.login-open-book .login-bow::after {
+  right: 0;
+  clip-path: polygon(0 39%, 100% 0, 86% 55%, 92% 100%, 0 66%);
+  transform: rotate(-9deg);
+}
+
+.login-open-book .login-bow span {
+  z-index: 1;
+  inset: 11px auto auto 37px;
+  width: 19px;
+  height: 22px;
+  border: 1px solid #5A6544;
+  border-radius: 6px;
+  box-shadow: inset 0 1px 2px #FEF2CE75;
+}
+
+.login-open-book .login-charm {
+  position: absolute;
+  z-index: 1;
+  top: 30px;
+  right: 8px;
+  width: 10px;
+  height: 102px;
+  background: radial-gradient(ellipse at center, transparent 32%, var(--login-gold) 38% 56%, transparent 63%) 0 0 / 10px 12px repeat-y;
+  pointer-events: none;
+}
+
+.login-open-book .login-charm span {
+  position: absolute;
+  right: -3px;
+  bottom: -12px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 19px;
+  border: 1px solid var(--login-gold);
+  border-radius: 50%;
+  background: #72805B;
+  color: #F9ECC9;
+  font-size: 11px;
+  line-height: 1;
+  box-shadow: 0 2px 4px #26321C80;
+}
+
+.login-open-book .login-password-field {
+  position: relative;
+  min-width: 0;
+}
+
+.login-open-book #login-password {
+  min-width: 0;
+  padding-inline-end: 54px;
+}
+
+.login-open-book .login-password-toggle {
+  position: absolute;
+  inset: auto 3px 2px auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 42px;
+  padding: 0;
+  border: 0;
+  border-radius: 7px;
+  background: transparent;
+  color: var(--login-moss);
+}
+
+.login-open-book .login-password-toggle:hover {
+  background: #E7EBDD;
+}
+
+.login-open-book .login-password-toggle.is-lit {
+  background: #FAEDBA;
+  color: #534214;
+  box-shadow: 0 0 9px #AC872A47;
+}
+
+.login-open-book .login-submit {
+  min-height: 46px;
+  border-color: var(--login-olive-dark);
+  background: linear-gradient(155deg, #506545, var(--login-moss));
+  color: #fff;
+  box-shadow: 0 3px 0 #2B3826, inset 0 1px 0 #FFFFFF3D;
+}
+
+.login-open-book .login-submit:hover {
+  background: var(--login-olive-dark);
+  border-color: var(--login-olive-dark);
+}
+
+.login-open-book .login-desk-controls {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 59px;
+  padding-top: 11px;
+}
+
+.login-open-book .login-page-mark {
+  position: absolute;
+  left: 8px;
+  bottom: 9px;
+  color: #E9DFC5;
+}
+
+.login-open-book .login-motion-toggle {
+  display: grid;
+  place-items: center;
+  width: 45px;
+  height: 45px;
+  border: 1px solid #C9BC9F;
+  border-radius: 50%;
+  background: linear-gradient(135deg, #FFF9E8, #E4D8B9);
+  color: #3B482F;
+  box-shadow: 0 3px 0 #A99B7E,
+              0 6px 10px rgba(28, 34, 20, 0.33),
+              inset 0 1px 1px #FFFFFFB8;
+}
+
+.login-open-book .login-motion-toggle:hover {
+  background: #FFF8E5;
+}
+
+.login-open-book .login-motion-icon {
+  position: relative;
+  width: 15px;
+  height: 16px;
+}
+
+.login-open-book .login-motion-icon::before,
+.login-open-book .login-motion-icon::after {
+  content: "";
+  position: absolute;
+  top: 0;
+  width: 5px;
+  height: 100%;
+  border-radius: 2px;
+  background: currentColor;
+}
+
+.login-open-book .login-motion-icon::before { left: 1px; }
+.login-open-book .login-motion-icon::after { right: 1px; }
+
+.login-open-book.is-motion-paused .login-motion-icon::before {
+  inset: 0;
+  width: 100%;
+  border-radius: 0;
+  clip-path: polygon(12% 0, 100% 50%, 12% 100%);
+}
+
+.login-open-book.is-motion-paused .login-motion-icon::after {
+  display: none;
+}
+
+.login-open-book :is(.login-submit, .login-password-toggle):focus-visible {
+  outline: 2px solid var(--login-moss);
+  outline-offset: 3px;
+}
+
+.login-open-book .login-motion-toggle:focus-visible {
+  outline: 2px solid #FFF3CE;
+  outline-offset: 4px;
+}
+
+.login-open-book .login-note-slot {
+  width: min(100%, 190px);
+  margin-inline: 9px;
+}
+
+.login-open-book .login-note-slot-top {
+  --login-note-angle: -5deg;
+  justify-self: start;
+}
+
+.login-open-book .login-note-slot-bottom {
+  --login-note-angle: 4deg;
+  justify-self: end;
+}
+
+.login-open-book .login-note {
+  margin: 0;
+  padding: 10px 13px;
+  border: 1px solid #DFD0AE;
+  border-radius: 5px 5px 13px 5px;
+  background: linear-gradient(150deg, #FCF0D2, #EBDDAD);
+  color: #463F30;
+  font-size: 12px;
+  box-shadow: 0 4px 0 #C5B38C, 0 7px 13px #5F4D3224;
+}
+
+.login-open-book .login-note-slot-bottom .login-note {
+  border-color: #C9D1B0;
+  background: linear-gradient(150deg, #F0F2DB, #D9DFC1);
+  box-shadow: 0 4px 0 #A6AF8E, 0 7px 13px #5F4D3224;
+}
+
+@media (any-hover: hover) and (any-pointer: fine) and (prefers-reduced-motion: no-preference) {
+  .login-open-book:not(.is-motion-paused) .login-card-slot:hover > .auth-card:not(:has(input:focus)) {
+    --login-lift: -4px;
+    --login-tilt-x: 2deg;
+    --login-tilt-y: -2deg;
+    box-shadow: 0 24px 38px -11px rgba(39, 44, 28, 0.45),
+                0 6px 12px rgba(39, 44, 28, 0.19),
+                inset 0 2px 2px rgba(255, 255, 255, 0.23);
+  }
+
+  .login-open-book:not(.is-motion-paused) .login-note-slot:hover > .login-note {
+    --login-lift: -3px;
+  }
+}
+
+.login-open-book.is-motion-paused [data-login-face] {
+  transform: rotateZ(var(--login-note-angle, 0deg));
+  transition: none;
+}
+
+.login-open-book .auth-card.is-turning {
+  transform-origin: left center;
+  animation: login-open-book-turn 240ms ease-in both;
+}
+
+@keyframes login-open-book-turn {
+  from { transform: rotateY(0deg); opacity: 1; }
+  to { transform: rotateY(-12deg); opacity: 0.72; }
+}
+
+@media (max-width: 800px) {
+  .login-open-book {
+    grid-template-columns: minmax(0, 1fr);
+    align-content: start;
+  }
+
+  .login-open-book .auth-art {
+    height: clamp(138px, 26vw, 176px);
+    padding: 18px 20px;
+    background-position: center 66%;
+  }
+
+  .login-open-book .auth-art::after {
+    inset: auto 0 0;
+    width: auto;
+    height: 30px;
+    background: linear-gradient(to bottom, transparent, var(--login-paper));
+  }
+
+  .login-open-book .auth-form-side {
+    justify-content: flex-start;
+    padding: 8px clamp(16px, 5vw, 28px) 28px;
+  }
+
+  .login-open-book :is(.login-note-slot, .login-charm) {
+    display: none;
+  }
+
+  .login-open-book .auth-card {
+    padding: 20px 14px 12px;
+  }
+
+  .login-open-book .login-paper {
+    padding: 22px 17px 20px;
+  }
+
+  .login-open-book .login-bow {
+    top: -10px;
+    right: 15px;
+    transform: scale(0.76);
+    transform-origin: top right;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .login-open-book [data-login-face] {
+    transform: rotateZ(var(--login-note-angle, 0deg));
+    transition: none;
+  }
+
+  .login-open-book .auth-card.is-turning {
+    animation: none;
+  }
+}
+
+.login-open-book .auth-card[data-login-face] .auth-subtitle,
+.login-open-book .auth-card[data-login-face] .form-bottom {
+  color: #f4dc9f;
+}
+
+.login-open-book .auth-card[data-login-face] :is(.minor-link, .form-bottom a) {
+  color: #FFE2A3;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.login-open-book .auth-card[data-login-face] :is(.minor-link, .form-bottom a):hover,
+.login-open-book .auth-card[data-login-face] :is(.minor-link, .form-bottom a):focus-visible {
+  color: #FFF7E1;
+}
+/* Ảnh hai trạng thái, mỗi nửa là một đèn pin */
+.login-open-book .login-password-toggle .login-flashlight-image {
+  display: block;
+  width: 42px;
+  height: 42px;
+  background-image: url("../img/password-flashlight.png");
+  background-repeat: no-repeat;
+  background-size: 200% 100%;
+  background-position: left center;
+  transform: rotate(-135deg);
+  pointer-events: none;
+}
+
+.login-open-book .login-password-toggle.is-lit .login-flashlight-image {
+  background-position: right center;
+}
+/* Đăng nhập dùng mặt bìa ô-liu của khung 3D */
+.login-open-book .auth-card[data-login-face] .login-paper {
+  padding: clamp(12px, 2vw, 24px);
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.login-open-book .auth-card[data-login-face] .login-paper h1 {
+  color: #fff9e9;
+}
+
+.login-open-book .auth-card[data-login-face] :is(.auth-subtitle, .form-bottom, .form-stack label) {
+  color: #f5eedc;
+}
+
+.login-open-book .auth-card[data-login-face] :is(.minor-link, .form-bottom a) {
+  color: #ffe2a3;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.login-open-book .auth-card[data-login-face] :is(.minor-link, .form-bottom a):is(:hover, :focus-visible) {
+  color: #fff7e1;
+}
+
+.login-open-book .auth-card[data-login-face] .form-stack :is(input[type="email"], #login-password) {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  height: 48px;
+  margin: 6px 0 0;
+  padding: 10px 14px;
+  border: 1px solid #d8cdb7;
+  border-radius: 10px;
+  background: #faf7ed;
+  color: #263125;
+  font-size: 16px;
+}
+
+.login-open-book .auth-card[data-login-face] .login-password-control {
+  position: relative;
+}
+
+.login-open-book .auth-card[data-login-face] .form-stack #login-password {
+  padding-inline-end: 56px;
+}
+
+.login-open-book .auth-card[data-login-face] .login-password-toggle {
+  position: absolute;
+  inset: 50% 4px auto auto;
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  transform: translateY(-50%);
+}
+
+.login-open-book .auth-card[data-login-face] .login-password-toggle[hidden] {
+  display: none;
+}
+
+.login-open-book .auth-card[data-login-face] .login-password-toggle:hover {
+  background: #eee5cf;
+}
+
+.login-open-book .login-password-toggle .login-flashlight-image {
+  display: block;
+  width: 42px;
+  height: 42px;
+  background-image: url("../img/password-flashlight.png");
+  background-repeat: no-repeat;
+  background-size: 200% 100%;
+  background-position: left center;
+  transform: rotate(-135deg);
+  pointer-events: none;
+}
+
+.login-open-book .login-password-toggle.is-lit .login-flashlight-image {
+  background-position: right center;
+}
+
+.login-open-book .auth-card[data-login-face] .login-paper button[type="submit"] {
+  justify-content: center;
+  gap: 8px;
+  border-color: #e0d5ba;
+  background: #faf7ed;
+  color: #263125;
+}
+
+.login-open-book .auth-card[data-login-face] .login-paper button[type="submit"]:hover {
+  background: #eee5cf;
+  color: #263125;
+}
+/* Đăng nhập: đặt form trực tiếp trên bìa xanh */
+.login-open-book .auth-card[data-login-face] {
+  border: 1px solid #293522;
+  border-radius: 30px;
+  background: linear-gradient(145deg, #606d50, #46543a 55%, #35422d);
+  box-shadow:
+    inset 0 0 0 6px #ffffff12,
+    inset 0 0 0 7px #293522c9,
+    0 6px 0 #263222,
+    0 14px 28px #27312238;
+}
+
+.login-open-book .auth-card[data-login-face] :is(.login-bow, .login-charm) {
+  display: none;
+}
+
+.login-open-book .auth-card[data-login-face] .login-paper {
+  padding: clamp(12px, 2vw, 24px);
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+}
+
+.login-open-book .auth-card[data-login-face] .login-paper h1 {
+  color: #fff9e9;
+}
+
+.login-open-book .auth-card[data-login-face] :is(.auth-subtitle, .form-bottom, .form-stack label) {
+  color: #f5eedc;
+}
+
+.login-open-book .auth-card[data-login-face] :is(.minor-link, .form-bottom a) {
+  color: #ffe2a3;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.login-open-book .auth-card[data-login-face] :is(.minor-link, .form-bottom a):is(:hover, :focus-visible) {
+  color: #fff7e1;
+}
+
+.login-open-book .auth-card[data-login-face] .form-stack :is(input[type="email"], #login-password) {
+  width: 100%;
+  height: 50px;
+  border-radius: 11px;
+  background: #faf7ed;
+  color: #263125;
+}
+
+.login-open-book .auth-card[data-login-face] .login-paper button[type="submit"] {
+  justify-content: center;
+  gap: 8px;
+  min-height: 50px;
+  border: 1px solid #e0d5ba;
+  border-radius: 11px;
+  background: #faf7ed;
+  color: #263125;
+}
+
+.login-open-book .auth-card[data-login-face] .login-paper button[type="submit"]:hover {
+  background: #eee5cf;
+  color: #263125;
+}
+
+/* Đăng ký và Quên mật khẩu: cùng mặt giấy trắng ngà */
+.login-open-book .auth-card:not([data-login-face]) .login-paper {
+  background: #fffdf7;
+}
