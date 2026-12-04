@@ -642,7 +642,7 @@
     });
   }
 
-  function requestEditorUnlock(note){
+  function requestEditorUnlock(note,onUnlocked,message='Enter the note password to save your changes. Your draft is still in the editor.'){
     if(state.note!==note)return;
     if(!note.needsUnlock)disconnectRealtime();
     if(!note.locked){
@@ -652,15 +652,18 @@
       window.OfflineNotes?.removeNote(uid,note.id).catch(()=>{});
     }
     note.needsUnlock=true;
-    setSave('Unlock to save changes','error');
+    if(state.dirty)setSave('Unlock to save changes','error');
     if(!modal.hidden&&$('dialogBody').querySelector(`[data-unlock-note="${note.id}"]`))return;
     unlockNote(note.id,async()=>{
       await state.savePromise;
       if(state.note!==note)return;
       note.needsUnlock=false;
       await saveNow();
-      if(state.note===note&&!note.needsUnlock)await connectRealtime(note.id,true);
-    },'Enter the note password to save your changes. Your draft is still in the editor.');
+      if(state.note===note&&!note.needsUnlock){
+        if(modal.hidden)onUnlocked?.();
+        await connectRealtime(note.id,true);
+      }
+    },message);
   }
   $('pinEditor').addEventListener('click',async event=>{
     if(!ensureNote())return;
@@ -675,17 +678,34 @@
     }catch(e){showToast(e.message);}
     finally{button.disabled=false;}
   });
-  $('deleteEditor').addEventListener('click',()=>{
-    if(!ensureNote())return;
-    const id=state.note.id;
-    openDialog('Delete this note?',dialogForm('<p>This action cannot be undone. Are you sure you want to delete this note?</p>','Delete note'),async()=>{
+  function confirmDelete(note){
+    if(state.note!==note)return;
+    const id=note.id;
+    const unlockToDelete=()=>requestEditorUnlock(note,()=>confirmDelete(note),
+      'Enter the note password again before deleting this note.');
+    if(note.needsUnlock){
+      unlockToDelete();
+      return;
+    }
+    openDialog('Delete this note?',dialogForm('<p>This action cannot be undone. Are you sure you want to delete this note?</p>','Delete note'),async form=>{
+      const submit=form.querySelector('[type="submit"]');
+      if(state.note!==note||submit.disabled)return;
+      submit.disabled=true;
       try{
         await request('delete',{id});
-        closeDialog();
-        const removed=await invalidateNote(id);
-        showToast(removed?'Note deleted.':'Note deleted. The offline copy could not be removed.');
-      }catch(e){showToast(e.message);}
+      }catch(error){
+        if(state.note!==note||modal.hidden||!form.isConnected)return;
+        if(error.status===423)unlockToDelete();
+        else showToast(error.message);
+        return;
+      }finally{submit.disabled=false;}
+      if(!modal.hidden&&form.isConnected)closeDialog();
+      const removed=await invalidateNote(id);
+      showToast(removed?'Note deleted.':'Note deleted. The offline copy could not be removed.');
     });
+  }
+  $('deleteEditor').addEventListener('click',()=>{
+    if(ensureNote())confirmDelete(state.note);
   });
   $('imageInput').addEventListener('change',async e=>{
     const files=[...e.target.files];
