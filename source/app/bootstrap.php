@@ -200,7 +200,7 @@ function layout_head(string $title, ?array $currentUser = null): void {
 <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#f8f9fb">
+    <meta name="theme-color" content="<?= $prefs['theme'] === 'dark' ? '#20231e' : '#f5efe2' ?>">
     <meta name="referrer" content="strict-origin-when-cross-origin">
     <meta name="csrf-token" content="<?= e(csrf_token()) ?>">
     <title><?= e($title) ?> | Nep Notes</title>
@@ -254,10 +254,10 @@ function sidebar(array $u, string $active = 'notes'): void {
     <a class="brand" href="/"><span class="brand-symbol" aria-hidden="true">N</span><span>Nếp <em>Notes</em></span></a>
     <div class="sidebar-label">WORKSPACE</div>
     <nav class="side-nav" aria-label="Main menu">
-        <a class="nav-link <?= $active === 'notes' ? 'active' : '' ?>" href="/"><?= icon('note') ?><span>My notes</span></a>
-        <a class="nav-link <?= $active === 'shared' ? 'active' : '' ?>" href="/?view=shared"><?= icon('share') ?><span>Shared notes</span></a>
-        <a class="nav-link <?= $active === 'profile' ? 'active' : '' ?>" href="/profile.php"><?= icon('profile') ?><span>My profile</span></a>
-        <a class="nav-link <?= $active === 'settings' ? 'active' : '' ?>" href="/settings.php"><?= icon('settings') ?><span>Settings</span></a>
+        <a class="nav-link <?= $active === 'notes' ? 'active' : '' ?>" <?= $active === 'notes' ? 'aria-current="page"' : '' ?> href="/"><?= icon('note') ?><span>My notes</span></a>
+        <a class="nav-link <?= $active === 'shared' ? 'active' : '' ?>" <?= $active === 'shared' ? 'aria-current="page"' : '' ?> href="/?view=shared"><?= icon('share') ?><span>Shared notes</span></a>
+        <a class="nav-link <?= $active === 'profile' ? 'active' : '' ?>" <?= $active === 'profile' ? 'aria-current="page"' : '' ?> href="/profile.php"><?= icon('profile') ?><span>My profile</span></a>
+        <a class="nav-link <?= $active === 'settings' ? 'active' : '' ?>" <?= $active === 'settings' ? 'aria-current="page"' : '' ?> href="/settings.php"><?= icon('settings') ?><span>Settings</span></a>
     </nav>
     <?php if (is_local_mail_preview()): ?>
     <div class="sidebar-label dev-tools-label">LOCAL TESTING</div>
@@ -278,7 +278,7 @@ function app_shell_start(array $u, string $active, string $title): void {
     layout_head($title, $u);
     echo '<div class="app-shell">';
     sidebar($u, $active);
-    echo '<main class="main-content"><header class="topbar"><button class="mobile-menu icon-btn" id="mobileMenu" aria-label="Open menu">' . icon('menu') . '</button><span class="topbar-copy">Workspace</span><div class="topbar-right"><span class="today-date">' . e(date('l, F j')) . '</span><span class="topbar-dot"></span>' . avatar_markup($u, 'topbar-avatar') . '</div></header>';
+    echo '<main class="main-content"><header class="topbar"><button class="mobile-menu icon-btn" id="mobileMenu" type="button" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">' . icon('menu') . '</button><span class="topbar-copy">Workspace</span><div class="topbar-right"><span class="today-date">' . e(date('l, F j')) . '</span><span class="topbar-dot"></span>' . avatar_markup($u, 'topbar-avatar') . '</div></header>';
     if (!$u['email_verified_at']) {
         $localMail = is_local_mail_preview();
         $devLink = $localMail ? '<a class="verify-open-test" href="/dev-inbox.php">Open test inbox ' . icon('arrow-right', 15) . '</a>' : '';
@@ -350,21 +350,10 @@ function auth_start(string $title, string $subtitle): void {
 <div class="auth-layout">
     <section class="auth-art">
         <a class="brand brand-auth" href="/"><span class="brand-symbol">N</span><span>Nếp <em>Notes</em></span></a>
-        <div class="art-content">
-            <h2>Every note<br>in one place.</h2>
-            <p>A simple space to write things down and find them later.</p>
-            <div class="auth-preview" aria-hidden="true">
-                <div class="auth-preview-head">My notes <span>Recently edited</span></div>
-                <div class="auth-preview-row"><span class="auth-preview-icon">≡</span><div><strong>Project outline</strong><small>Plan, research and next steps</small></div></div>
-                <div class="auth-preview-row"><span class="auth-preview-icon">≡</span><div><strong>Meeting notes</strong><small>Ideas from today's discussion</small></div></div>
-                <div class="auth-preview-row"><span class="auth-preview-icon">≡</span><div><strong>Reading list</strong><small>Things to come back to</small></div></div>
-            </div>
-        </div>
-        <div class="art-footer">A simpler way to keep notes.</div>
     </section>
     <section class="auth-form-side">
-        <div class="auth-card"><div class="small-heading">NẾP NOTES / ACCOUNT</div><h1><?= e($title) ?></h1><p class="auth-subtitle"><?= e($subtitle) ?></p>
+        <div class="auth-card"><h1><?= e($title) ?></h1><p class="auth-subtitle"><?= e($subtitle) ?></p>
 <?php
 }
-function auth_end(): void { echo '</div><div class="auth-footnote">Nếp Notes · Your personal workspace</div></section></div>'; layout_foot(); }
+function auth_end(): void { echo '</div></section></div>'; layout_foot(); }
 function error_box(?string $error): void { if ($error) echo '<div role="alert" class="form-alert">' . e($error) . '</div>'; }

@@ -7,6 +7,7 @@
   const csrf = document.querySelector('meta[name="csrf-token"]').content;
   const lockSvg='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 0 1 8 0v3"/></svg>';
   const pinSvg='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M9 3h6l-1 7 4 4v2H6v-2l4-4-1-7ZM12 16v6"/></svg>'; 
+  const shareSvg='<svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="18" cy="5" r="2"/><circle cx="5" cy="12" r="2"/><circle cx="18" cy="19" r="2"/><path d="m7 11 9-5M7 13l9 5"/></svg>';
   const uid = app.dataset.userId;
   const view = app.dataset.view;
   sessionStorage.setItem('nep_user', uid);
@@ -224,6 +225,7 @@
     });
   });
   let loadTimer=0;
+  let listedWithFilters=null;
   async function loadNotes(){
     const seq=++state.listing;
     const revision=cacheRevision;
@@ -235,6 +237,7 @@
       if(seq!==state.listing)return;
       if(!canReachApi())throw unavailableError();
       state.notes=data.notes;
+      listedWithFilters=Boolean(q||labels);
       renderNotes();
       $('offlineMessage').hidden=true;
       if(!q&&!labels&&window.OfflineNotes&&revision===cacheRevision){
@@ -256,6 +259,7 @@
             state.selectedLabels.every(id=>note.labels.some(label=>String(label.id)===id)) &&
             [note.title,note.content].some(text=>String(text??'').toLowerCase().includes(query))
           );
+          listedWithFilters=Boolean(q||labels);
           renderNotes();
         }
         catch(_){showToast(e.message);}
@@ -264,25 +268,31 @@
   }
   function renderNotes(){
     const node=$('notesSection'); const empty=$('emptyNotes');
+    const focusedNote=node.contains(document.activeElement)?document.activeElement.dataset.noteId:null;
     node.className='notes-grid' + (sessionStorage.getItem('nep_mode')==='list' ? ' list-mode' : '');
     node.replaceChildren();
-    empty.hidden=state.notes.length>0;
+    const showEmpty=listedWithFilters!==null&&state.notes.length===0;
+    empty.hidden=!showEmpty||listedWithFilters;
+    $('noMatchingNotes').hidden=!showEmpty||!listedWithFilters;
     state.notes.forEach(note=>{
       const article=document.createElement('article');
       article.className='note-card note-'+note.color+(note.locked&&!note.unlocked?' locked-card':'');
       article.dataset.noteId=note.id;
       article.setAttribute('tabindex','0'); article.setAttribute('role','button');
-      article.setAttribute('aria-label','Open '+note.title);
+      const status = [note.pinned && 'Pinned', note.locked && 'Locked',
+        (note.share_count > 0 || view === 'shared') && 'Shared'].filter(Boolean);
+      article.setAttribute('aria-label', ['Open ' + (note.title || 'Untitled'), ...status].join(', '));
       const labelHtml=note.labels.map(l=>`<span class="note-label">${esc(l.name)}</span>`).join('');
       const date=view==='shared'?`Shared ${sharedDate(note.shared_at)}`:formatDate(note.updated_at);
-      article.innerHTML=`<div class="card-top"><span class="card-date">${esc(date)}</span><div class="card-indicators">${note.pinned?'<span title="Pinned">'+pinSvg+'</span>':''}${note.locked?'<span title="Locked">'+lockSvg+'</span>':''}${note.share_count>0||view==='shared'?'<span title="Shared">↗</span>':''}</div></div>
+      article.innerHTML=`<div class="card-top"><span class="card-date">${esc(date)}</span><div class="card-indicators">${note.pinned?'<span title="Pinned">'+pinSvg+'</span>':''}${note.locked?'<span title="Locked">'+lockSvg+'</span>':''}${note.share_count>0||view==='shared'?'<span title="Shared">'+shareSvg+'</span>':''}</div></div>
         <h3>${esc(note.title || 'Untitled')}</h3><p class="card-preview">${esc(note.locked&&!note.unlocked?'This note is protected.':note.content)}</p>
         ${note.image_count?`<div class="image-badge">▧ ${note.image_count} image${note.image_count>1?'s':''}</div>`:''}
         ${labelHtml?`<div class="card-labels">${labelHtml}</div>`:''}
-        <div class="card-bottom">${view==='shared'?`<span>From ${esc(note.owner_name)}</span><span>${note.permission==='edit'?'Can edit':'View only'}</span>`:`<span>${note.labels.length?esc(note.labels.map(l=>l.name).join(' · ')):'Note'}</span>`}<span>Open →</span></div>`;
+        <div class="card-bottom">${view==='shared'?`<span>From ${esc(note.owner_name)}</span><span>${note.permission==='edit'?'Can edit':'View only'}</span>`:''}<span>Open →</span></div>`;
       article.addEventListener('click',()=>openNote(note.id,article));
-      article.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();openNote(note.id,article);}});
+      article.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();if(!e.repeat)openNote(note.id,article);}});
       node.append(article);
+      if(String(note.id)===focusedNote)article.focus({preventScroll:true});
     });
   }
   function setMode(mode){
@@ -297,6 +307,62 @@
   $('listBtn').addEventListener('click',()=>setMode('list'));
   setMode(sessionStorage.getItem('nep_mode')==='list'?'list':'grid');
   $('searchNotes').addEventListener('input',()=>{clearTimeout(loadTimer);loadTimer=setTimeout(loadNotes,280);});
+
+  $('clearNoteFilters').addEventListener('click',()=>{
+    clearTimeout(loadTimer);
+    $('searchNotes').value='';
+    $('searchNotes').focus();
+    state.selectedLabels=[];
+    if($('labelFilter'))updateLabelFilter();
+    loadNotes();
+  });
+
+  let activeFlight;
+  async function revealEditor(note, opener) {
+    const card = opener?.isConnected ? opener : app.querySelector(`.notes-grid [data-note-id="${note.id}"]`);
+    if (!card?.matches('.notes-grid:not(.list-mode) .note-card') ||
+        matchMedia('(prefers-reduced-motion: reduce)').matches || !card.animate) {
+      displayEditor(note, opener);
+      return;
+    }
+
+    activeFlight?.cancel();
+    const rect = card.getBoundingClientRect();
+    const sheet = card.cloneNode(true);
+    sheet.classList.add('note-flight');
+    sheet.removeAttribute('tabindex');
+    sheet.removeAttribute('data-note-id');
+    sheet.inert = true;
+    sheet.setAttribute('aria-hidden', 'true');
+    Object.assign(sheet.style, {
+      top: rect.top + 'px', left: rect.left + 'px',
+      width: rect.width + 'px', height: rect.height + 'px',
+    });
+    app.append(sheet);
+    card.classList.add('note-flight-source');
+
+    const dx = (window.innerWidth - rect.width) / 2 - rect.left;
+    const dy = (window.innerHeight - rect.height) / 2 - rect.top;
+    const scale = Math.min(1.42, (window.innerWidth - 24) / rect.width, (window.innerHeight - 36) / rect.height);
+    const flight = sheet.animate([
+      { transform: 'perspective(900px) rotateX(0deg)', opacity: 1 },
+      { transform: `perspective(900px) translate3d(${dx * 0.4}px, ${dy * 0.4 - 18}px, 0) rotate(-7deg) rotateX(12deg) scale(1.04)`, opacity: 1, offset: 0.46 },
+      { transform: `perspective(900px) translate3d(${dx}px, ${dy}px, 0) rotate(0deg) scale(${scale})`, opacity: 0.75 },
+    ], { duration: 390, easing: 'cubic-bezier(.22,.68,.25,1)', fill: 'both' });
+    activeFlight = flight;
+    try {
+      await flight.finished;
+      if (activeFlight === flight && $('dialogModal').hidden && $('editorModal').hidden) {
+        displayEditor(note, opener);
+      }
+    } catch (error) {
+      if (error.name !== 'AbortError') throw error;
+    } finally {
+      sheet.remove();
+      if (activeFlight === flight) activeFlight = null;
+      card.classList.remove('note-flight-source');
+    }
+  }
 
   function displayEditor(note, opener){
     editorOpener=opener;
@@ -329,7 +395,8 @@
       const notes=await window.OfflineNotes?.withDrafts(uid,view);
       const cached=notes?.find(note=>note.id===id&&!note.locked);
       if(cached){
-        displayEditor({...cached,images:[],shares:[]},opener);
+        await revealEditor({...cached,images:[],shares:[]},opener);
+        if (state.note?.id !== id) return;
         setSave(cached.pendingSync?'Saved on this device · waiting for connection':cached.permission==='view'?'Offline · view only':'Offline · changes stay on this device','saving');
         return;
       }
@@ -342,7 +409,7 @@
       return;
     }
     try{
-      const data=await request('read',{id},'GET'); displayEditor(data.note,opener);
+      const data=await request('read',{id},'GET'); await revealEditor(data.note,opener);
     }catch(error){
       if(error.unavailable){
         await openCachedNote(id,opener);
@@ -705,7 +772,7 @@
   $('lockEditor').addEventListener('click',()=>{
     if(!ensureNote())return;
     const locked=state.note.locked;
-    const optionHtml=locked?'<label>Action<select name="mode"><option value="change">Change password</option><option value="disable">Turn off lock</option></select></label><label>Current password<input name="old_password" type="password" required></label>':'<input type="hidden" name="mode" value="enable">';
+    const optionHtml=locked?'<label>Action<select name="mode"><option value="change">Change password</option><option value="disable">Turn off lock</option></select></label><label>Current password<input name="old_password" type="password" required aria-describedby="lockPasswordError"></label>':'<input type="hidden" name="mode" value="enable">';
     const fields='<div id="newLockFields"><label>New password<input type="password" name="password" minlength="8" maxlength="72" aria-describedby="lockPasswordError"></label><label>Confirm password<input type="password" name="confirm" minlength="8" maxlength="72" aria-describedby="lockPasswordError"></label></div>';
     const errorBox='<div id="lockPasswordError" class="form-alert lock-password-error" role="alert" hidden></div>';
     function setLockError(message=''){

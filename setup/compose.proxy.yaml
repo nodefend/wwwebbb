@@ -1,0 +1,8 @@
+services:
+  realtime:
+    build:
+      secrets:
+        - npm_ca
+secrets:
+  npm_ca:
+    file: ${NEP_NOTES_PROXY_CA:?Provide the path to your trusted PEM CA}

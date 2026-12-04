@@ -8,13 +8,12 @@ app_shell_start($u, $shared ? 'shared' : 'notes', $shared ? 'Shared notes' : 'My
 <div class="page-wrap note-home" id="notesApp" data-user-id="<?= (int)$u['id'] ?>" data-view="<?= $shared ? 'shared' : 'mine' ?>"
      data-max-images="<?= $imageLimits['count'] ?>" data-max-image-bytes="<?= $imageLimits['file_bytes'] ?>"
      data-max-image-batch-bytes="<?= $imageLimits['batch_bytes'] ?>">
-    <div class="notes-header">
-        <div>
-            <span class="eyebrow"><?= $shared ? 'COLLABORATION' : 'YOUR WORKSPACE' ?></span>
+    <div class="notes-header desk-header">
+        <div class="desk-heading">
             <h1 class="page-title"><?= $shared ? 'Shared with me' : 'All notes' ?></h1>
-            <p class="page-description"><?= $shared ? 'Notes shared with you by other people.' : 'A quiet space for everything worth remembering.' ?></p>
+            <?php if (!$shared): ?><button class="btn btn-primary new-note-btn" id="newNoteBtn" type="button"><?= icon('plus',20) ?> New note</button><?php endif; ?>
         </div>
-        <?php if (!$shared): ?><button class="btn btn-primary new-note-btn" id="newNoteBtn" type="button"><?= icon('plus',20) ?> New note</button><?php endif; ?>
+        <div class="desk-illustration" aria-hidden="true"></div>
     </div>
 
     <div class="notice-strip" id="notifications" hidden></div>
@@ -33,6 +32,12 @@ app_shell_start($u, $shared ? 'shared' : 'notes', $shared ? 'Shared notes' : 'My
     </div>
     <div id="offlineMessage" class="offline-message" hidden>You are offline. Showing the notes saved on this device.</div>
     <div id="notesSection" class="notes-grid" aria-live="polite"></div>
+    <div id="noMatchingNotes" class="empty-notes" hidden>
+        <div class="empty-art" aria-hidden="true"><?= icon('search', 28) ?></div>
+        <h2>No matching notes</h2>
+        <p>Try a different search or clear your filters.</p>
+        <button class="btn btn-soft" type="button" id="clearNoteFilters">Clear filters</button>
+    </div>
     <div id="emptyNotes" class="empty-notes" hidden>
         <div class="empty-art"><?= icon('note', 28) ?></div>
         <h2>No notes yet</h2>
@@ -43,7 +48,7 @@ app_shell_start($u, $shared ? 'shared' : 'notes', $shared ? 'Shared notes' : 'My
 
 <div class="modal-backdrop" id="editorModal" hidden>
   <section class="editor-panel" role="dialog" aria-modal="true" aria-labelledby="editorHeading">
-    <div class="editor-top"><span class="editor-caption" id="editorHeading">NOTE</span><span id="saveIndicator" class="save-indicator">Ready</span><button class="close-btn" id="closeEditor" type="button" aria-label="Close editor">×</button></div>
+    <div class="editor-top"><span class="editor-caption" id="editorHeading">NOTE</span><span id="saveIndicator" class="save-indicator" role="status">Ready</span><button class="close-btn" id="closeEditor" type="button" aria-label="Close editor">×</button></div>
     <div class="editor-main"><input id="editorTitle" class="editor-title" placeholder="Title" maxlength="250" aria-label="Note title"><textarea id="editorContent" class="editor-content" placeholder="Write a note..." aria-label="Note content"></textarea><div id="editorImages" class="editor-images"></div></div>
     <div class="editor-footer">
         <div class="editor-actions">
