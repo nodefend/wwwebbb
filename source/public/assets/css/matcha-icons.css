@@ -1,0 +1,54 @@
+.matcha-icon {
+  display: inline-block;
+  flex: none;
+  block-size: var(--matcha-size, 24px);
+  aspect-ratio: var(--matcha-cell-ratio, 1);
+  background-image: url('../img/matcha-note-icons.png');
+  background-size: 400% 200%;
+  background-position: var(--matcha-x, 0%) var(--matcha-y, 0%);
+  background-repeat: no-repeat;
+  vertical-align: middle;
+  pointer-events: none;
+}
+
+.matcha-icon--share  { --matcha-x: 0%; }
+.matcha-icon--pin    { --matcha-x: calc(100% / 3); }
+.matcha-icon--lock   { --matcha-x: calc(200% / 3); }
+.matcha-icon--delete { --matcha-x: 100%; }
+
+.matcha-icon--add    { --matcha-x: 0%;             --matcha-y: 100%; }
+.matcha-icon--label  { --matcha-x: calc(100% / 3); --matcha-y: 100%; }
+.matcha-icon--open   { --matcha-x: calc(200% / 3); --matcha-y: 100%; }
+.matcha-icon--close  { --matcha-x: 100%;           --matcha-y: 100%; }
+
+#notesApp :is(#newNoteBtn, #emptyNewBtn) > .matcha-icon,
+#editorModal .editor-actions > button > .matcha-icon {
+  --matcha-size: 26px;
+}
+
+:is(#closeEditor, #closeDialog) > .matcha-icon {
+  --matcha-size: 20px;
+}
+
+#notesApp .card-indicators .matcha-icon {
+  --matcha-size: 18px;
+  filter: drop-shadow(0 1px 1px #24361b51);
+}
+
+#notesApp .locked-card .card-indicators .matcha-icon {
+  filter: drop-shadow(0 0 1px #eff5dc9c);
+}
+
+#notesApp .matcha-card-open {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+#notesApp .matcha-card-open > .matcha-icon {
+  --matcha-size: 15px;
+}
+#newNoteBtn > .matcha-icon--add,
+#newNoteBtn > svg {
+  display: none;
+}

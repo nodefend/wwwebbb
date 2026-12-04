@@ -637,3 +637,42 @@
 .login-open-book .auth-card:not([data-login-face]) .login-paper {
   background: #fffdf7;
 }
+/* Thu gọn khung đăng nhập */
+.login-open-book .login-card-slot:has(> .auth-card[data-login-face]) {
+  width: 100%;
+  max-width: 440px;
+  justify-self: center;
+}
+
+.login-open-book .auth-card[data-login-face] {
+  padding: 12px;
+}
+
+.login-open-book .auth-card[data-login-face] .login-paper {
+  padding: clamp(12px, 2.5vw, 18px);
+}
+
+.login-open-book .auth-card[data-login-face] .login-paper h1 {
+  margin-bottom: 6px;
+  font-size: clamp(28px, 4vw, 38px);
+}
+
+.login-open-book .auth-card[data-login-face] .login-paper .auth-subtitle {
+  margin-bottom: 16px;
+}
+
+.login-open-book .auth-card[data-login-face] .login-paper .form-stack {
+  gap: 12px;
+}
+
+.login-open-book .auth-card[data-login-face] .login-paper .form-stack :is(input[type="email"], #login-password) {
+  height: 46px;
+}
+
+.login-open-book .auth-card[data-login-face] .login-paper button[type="submit"] {
+  min-height: 46px;
+}
+
+.login-open-book .auth-card[data-login-face] .login-paper .form-bottom {
+  margin-top: 14px;
+}

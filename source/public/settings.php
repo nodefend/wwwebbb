@@ -16,46 +16,99 @@ if (is_post()) {
     }
     redirect('settings.php');
 }
+$imageDir = __DIR__ . '/assets/img/';
+$hasLeafShadow = is_file($imageDir . 'leaf-shadow.png');
+
 app_shell_start($u, 'settings', 'Preferences');
 ?>
-<div class="page-wrap narrow-page">
-    <span class="eyebrow">SETTINGS</span>
-    <h1 class="page-title">Preferences</h1>
-    <p class="page-description">Customize how your notes look.</p>
-    <form method="post" class="panel settings-panel form-stack" id="preferencesForm">
-        <?= csrf_field() ?>
-        <div class="setting-section"><h2>Appearance</h2><p>Select your preferred theme.</p>
-            <div class="theme-grid">
-                <label class="choice-card"><input type="radio" name="theme" value="light" <?= $prefs['theme'] === 'light' ? 'checked' : '' ?>><span class="theme-preview theme-light"><i></i><i></i><i></i></span><strong>Light</strong></label>
-                <label class="choice-card"><input type="radio" name="theme" value="dark" <?= $prefs['theme'] === 'dark' ? 'checked' : '' ?>><span class="theme-preview theme-dark"><i></i><i></i><i></i></span><strong>Dark</strong></label>
+<link rel="stylesheet" href="/assets/css/paper-preferences.css?v=1">
+
+<div id="paperPreferences" class="page-wrap paper-preferences">
+    <header class="prefs-heading">
+        <h1 class="page-title">Preferences</h1>
+        <p class="page-description">Customize how your notes look.</p>
+        <button id="paperPreviewToggle" class="prefs-preview-toggle" type="button" aria-controls="paperPreview" aria-expanded="true" hidden>Preview</button>
+    </header>
+
+    <div class="prefs-sheet">
+        <aside id="paperPreview" class="prefs-preview" aria-labelledby="paperPreviewHeading">
+            <h2 id="paperPreviewHeading">Live preview</h2>
+            <p>See your changes before saving.</p>
+            <div id="paperPreviewStage" class="prefs-preview-stage<?= $hasLeafShadow ? ' has-leaf-shadow' : '' ?>" data-preview-theme="<?= e($prefs['theme']) ?>">
+                <article
+                    id="paperPreviewNote"
+                    class="prefs-preview-note note-<?= e($prefs['note_color']) ?>"
+                    data-preview-font="<?= e($prefs['font_size']) ?>"
+                    data-preview-color="<?= e($prefs['note_color']) ?>"
+                    style="--prefs-swatch: <?= e($selectedColor['hex']) ?>;"
+                >
+                    <h3>A quiet morning</h3>
+                    <p class="prefs-sample-text">Open the window. Make a cup of tea. Write down one thing worth keeping.</p>
+                </article>
             </div>
-        </div>
-        <div class="setting-section"><h2>Note text size</h2><p>Choose a note text size.</p>
-            <div class="segmented-control">
-                <?php foreach (['small'=>'Small','medium'=>'Medium','large'=>'Large'] as $val=>$label): ?>
-                <label><input type="radio" name="font_size" value="<?= e($val) ?>" <?= $prefs['font_size'] === $val ? 'checked' : '' ?>><span><?= e($label) ?></span></label>
-                <?php endforeach; ?>
-            </div>
-        </div>
-        <div class="setting-section"><h2>Default note color</h2><p>Choose a color for new notes. Hover a color to see its name.</p>
-            <div class="color-picker" id="noteColorPicker">
-            <div class="color-options" role="radiogroup" aria-label="Default note color">
-                <?php foreach ($noteColors as $color => $details): ?>
-                    <label class="color-choice" title="<?= e($details['name']) ?> · <?= e($details['hex']) ?>">
-                        <input type="radio" name="note_color" value="<?= e($color) ?>" data-color-name="<?= e($details['name']) ?>" data-color-hex="<?= e($details['hex']) ?>" aria-label="<?= e($details['name']) ?>, <?= e($details['hex']) ?>" <?= $prefs['note_color'] === $color ? 'checked' : '' ?>>
-                        <span class="color-dot note-<?= e($color) ?>" aria-hidden="true"></span>
-                    </label>
-                <?php endforeach; ?>
-            </div>
-            <p class="color-picker-status" aria-live="polite">
-                <span id="colorStatusPrefix">Đang chọn:</span>
-                <span class="color-status-swatch color-dot note-<?= e($prefs['note_color']) ?>" id="defaultColorPreview" aria-hidden="true"></span>
-                <strong id="defaultColorName"><?= e($selectedColor['name']) ?></strong>
-                <code id="defaultColorHex"><?= e($selectedColor['hex']) ?></code>
-            </p>
-            </div>
-        </div>
-        <button class="btn btn-primary" type="submit">Save preferences <span>↗</span></button>
-    </form>
+        </aside>
+
+        <form id="paperPreferencesForm" class="prefs-controls" method="post">
+            <?= csrf_field() ?>
+
+            <fieldset class="prefs-group">
+                <legend>Appearance</legend>
+                <div class="prefs-themes">
+                    <?php foreach (['light' => 'Light', 'dark' => 'Dark'] as $value => $label): ?>
+                        <label class="prefs-choice">
+                            <input class="prefs-radio" type="radio" name="theme" value="<?= e($value) ?>" <?= $prefs['theme'] === $value ? 'checked' : '' ?>>
+                            <span class="prefs-theme-picture prefs-theme-<?= e($value) ?><?= is_file($imageDir . 'theme-' . $value . '.webp') ? ' has-theme-image' : '' ?>" aria-hidden="true">
+                                <span class="prefs-check">✓</span>
+                            </span>
+                            <span class="prefs-choice-name"><?= e($label) ?></span>
+                        </label>
+                    <?php endforeach; ?>
+                </div>
+            </fieldset>
+
+            <fieldset class="prefs-group">
+                <legend>Note text size</legend>
+                <div class="prefs-sizes">
+                    <?php foreach (['small' => 'Small', 'medium' => 'Medium', 'large' => 'Large'] as $value => $label): ?>
+                        <label class="prefs-choice">
+                            <input class="prefs-radio" type="radio" name="font_size" value="<?= e($value) ?>" <?= $prefs['font_size'] === $value ? 'checked' : '' ?>>
+                            <span class="prefs-size-sample" data-sample-font="<?= e($value) ?>" aria-hidden="true">Aa</span>
+                            <span class="prefs-choice-name"><?= e($label) ?></span>
+                        </label>
+                    <?php endforeach; ?>
+                </div>
+            </fieldset>
+
+            <fieldset class="prefs-group">
+                <legend>Default note color</legend>
+                <div class="prefs-colors">
+                    <?php foreach ($noteColors as $color => $details): ?>
+                        <label class="prefs-choice" title="<?= e($details['name']) ?> · <?= e($details['hex']) ?>">
+                            <input
+                                class="prefs-radio"
+                                type="radio"
+                                name="note_color"
+                                value="<?= e($color) ?>"
+                                data-color-name="<?= e($details['name']) ?>"
+                                data-color-hex="<?= e($details['hex']) ?>"
+                                aria-label="<?= e($details['name'] . ', ' . $details['hex']) ?>"
+                                <?= $prefs['note_color'] === $color ? 'checked' : '' ?>
+                            >
+                            <span class="prefs-swatch" style="--prefs-swatch: <?= e($details['hex']) ?>;" aria-hidden="true">
+                                <span class="prefs-check">✓</span>
+                            </span>
+                        </label>
+                    <?php endforeach; ?>
+                </div>
+                <p class="prefs-color-status" aria-live="polite">
+                    <strong id="paperColorName"><?= e($selectedColor['name']) ?></strong>
+                    <span> · For new notes</span>
+                </p>
+            </fieldset>
+
+            <button class="prefs-save" type="submit">Save preferences</button>
+        </form>
+    </div>
 </div>
+<script src="/assets/js/paper-preferences.js?v=1" defer></script>
 <?php app_shell_end(); ?>

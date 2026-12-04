@@ -31,23 +31,98 @@ if (is_post()) {
         }
     }
 }
+$avatarUrl = null;
+if (!empty($u['avatar_filename'])) {
+    $avatarVersion = substr(hash('sha256', $u['avatar_filename']), 0, 12);
+    $avatarUrl = '/avatar.php?id=' . (int)$u['id'] . '&v=' . $avatarVersion;
+}
+
+$hasProfileLeaf = is_file(__DIR__ . '/assets/img/profile-rain-leaf.png');
+$matchaPath = __DIR__ . '/assets/img/matcha-note-icons.png';
+$matchaSize = is_file($matchaPath) ? @getimagesize($matchaPath) : false;
+$lockRatio = $matchaSize && $matchaSize[2] === IMAGETYPE_PNG
+    ? $matchaSize[0] / (2 * $matchaSize[1])
+    : 0;
+$hasMatchaLock = $lockRatio >= .9 && $lockRatio <= 1.1;
+
 app_shell_start($u, 'profile', 'My profile');
 ?>
-<div class="page-wrap narrow-page">
-    <span class="eyebrow">ACCOUNT</span>
-    <h1 class="page-title">My profile</h1>
-    <p class="page-description">View and update your personal information.</p>
+<link rel="stylesheet" href="/assets/css/profile-notebook.css?v=1">
+
+<div class="page-wrap profile-notebook" id="profileNotebook">
+    <header class="profile-notebook-heading">
+        <div>
+            <h1 class="page-title">My profile</h1>
+            <p class="page-description">View and update your personal information.</p>
+        </div>
+        <?php if ($hasProfileLeaf): ?>
+            <img class="profile-notebook-leaf" src="/assets/img/profile-rain-leaf.png" alt="">
+        <?php endif; ?>
+    </header>
+
     <?php error_box($error); ?>
-    <section class="panel settings-panel">
-        <div class="profile-hero"><div class="profile-big-avatar"><?php if ($u['avatar_filename']): ?><img src="/avatar.php?id=<?= (int)$u['id'] ?>" alt="Profile avatar"><?php else: ?><?= e(strtoupper(substr($u['display_name'],0,1))) ?><?php endif; ?></div><div><strong><?= e($u['display_name']) ?></strong><p>Personal account</p></div></div>
-        <form method="post" enctype="multipart/form-data" class="form-stack">
-            <?= csrf_field() ?>
-            <label>Display name<input name="name" required maxlength="80" value="<?= e($u['display_name']) ?>"></label>
-            <label>Email address<input value="<?= e($u['email']) ?>" disabled><small>This email address cannot be changed here.</small></label>
-            <label>Update avatar <input type="file" name="avatar" accept="image/png,image/jpeg,image/webp"><small>JPG, PNG or WebP • up to 3 MB</small></label>
-            <button class="btn btn-primary" type="submit">Save changes <span>↗</span></button>
-        </form>
-    </section>
-    <div class="text-link-row"><a href="/change-password.php"><?= icon('lock', 17) ?> Change account password</a></div>
+
+    <form id="profileNotebookForm" class="profile-sheet" method="post" enctype="multipart/form-data">
+        <?= csrf_field() ?>
+
+        <div class="profile-photo-column">
+            <figure class="profile-polaroid">
+                <div class="profile-photo-square">
+                    <div class="profile-photo-current" id="profilePhotoCurrent">
+                        <?php if ($avatarUrl): ?>
+                            <img src="<?= e($avatarUrl) ?>" alt="Profile avatar">
+                        <?php else: ?>
+                            <?= avatar_markup($u, 'profile-photo-initial') ?>
+                        <?php endif; ?>
+                    </div>
+                    <img id="profilePhotoPreview" alt="Selected profile photo preview" hidden>
+                </div>
+                <figcaption><?= e($u['display_name']) ?></figcaption>
+            </figure>
+
+            <label class="profile-notebook-button profile-photo-trigger">
+                <span id="profilePhotoLabel">Change photo</span>
+                <input
+                    id="profileAvatar"
+                    name="avatar"
+                    type="file"
+                    accept="image/jpeg,image/png,image/webp"
+                    aria-labelledby="profilePhotoLabel"
+                    aria-describedby="profilePhotoRules profilePhotoError"
+                >
+            </label>
+            <p class="profile-photo-hint" id="profilePhotoRules">JPG, PNG or WebP · up to 3 MB</p>
+            <p class="profile-photo-status" id="profilePhotoStatus" role="status"></p>
+            <p class="profile-photo-error" id="profilePhotoError" role="alert"></p>
+        </div>
+
+        <div class="profile-fields">
+            <div class="profile-field">
+                <label for="profileDisplayName">Display name</label>
+                <input id="profileDisplayName" name="name" value="<?= e($u['display_name']) ?>" maxlength="80" required>
+            </div>
+
+            <div class="profile-field">
+                <label for="profileEmail">Email address</label>
+                <div class="profile-email-field">
+                    <input id="profileEmail" type="email" value="<?= e($u['email']) ?>" aria-describedby="profileEmailHint" disabled>
+                    <span class="profile-email-lock" aria-hidden="true"><?= icon('lock', 17) ?></span>
+                </div>
+                <p id="profileEmailHint">This email address cannot be changed here.</p>
+            </div>
+
+            <button id="profileSave" class="profile-notebook-button profile-save" type="submit">Save changes</button>
+        </div>
+    </form>
+
+    <a class="profile-password-link" href="/change-password.php">
+        <?php if ($hasMatchaLock): ?>
+            <span class="profile-matcha-lock" style="--profile-lock-ratio: <?= e((string)$lockRatio) ?>" aria-hidden="true"></span>
+        <?php else: ?>
+            <?= icon('lock', 20) ?>
+        <?php endif; ?>
+        <span>Change account password</span>
+    </a>
 </div>
+<script src="/assets/js/profile-notebook.js?v=1" defer></script>
 <?php app_shell_end(); ?>

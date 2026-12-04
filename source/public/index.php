@@ -5,13 +5,19 @@ $shared = ($_GET['view'] ?? '') === 'shared';
 $imageLimits = note_image_limits();
 app_shell_start($u, $shared ? 'shared' : 'notes', $shared ? 'Shared notes' : 'My notes');
 ?>
-<div class="page-wrap note-home" id="notesApp" data-user-id="<?= (int)$u['id'] ?>" data-view="<?= $shared ? 'shared' : 'mine' ?>"
+<link rel="stylesheet" href="/assets/css/matcha-icons.css?v=1">
+<div class="page-wrap note-home lake-workspace" id="notesApp" data-user-id="<?= (int)$u['id'] ?>" data-view="<?= $shared ? 'shared' : 'mine' ?>"
      data-max-images="<?= $imageLimits['count'] ?>" data-max-image-bytes="<?= $imageLimits['file_bytes'] ?>"
      data-max-image-batch-bytes="<?= $imageLimits['batch_bytes'] ?>">
     <div class="notes-header desk-header">
         <div class="desk-heading">
             <h1 class="page-title"><?= $shared ? 'Shared with me' : 'All notes' ?></h1>
-            <?php if (!$shared): ?><button class="btn btn-primary new-note-btn" id="newNoteBtn" type="button"><?= icon('plus',20) ?> New note</button><?php endif; ?>
+            <?php if (!$shared): ?>
+            <button class="btn btn-primary new-note-btn" id="newNoteBtn" type="button">
+                <?= icon('plus',20) ?> New note
+                <span class="lake-ripple" aria-hidden="true"></span>
+            </button>
+            <?php endif; ?>
         </div>
         <div class="desk-illustration" aria-hidden="true"></div>
     </div>
@@ -52,12 +58,22 @@ app_shell_start($u, $shared ? 'shared' : 'notes', $shared ? 'Shared notes' : 'My
     <div class="editor-main"><input id="editorTitle" class="editor-title" placeholder="Title" maxlength="250" aria-label="Note title"><textarea id="editorContent" class="editor-content" placeholder="Write a note..." aria-label="Note content"></textarea><div id="editorImages" class="editor-images"></div></div>
     <div class="editor-footer">
         <div class="editor-actions">
-          <label class="editor-icon-btn" title="Attach images" aria-label="Attach images">＋<input type="file" id="imageInput" multiple accept="image/png,image/jpeg,image/gif,image/webp" hidden></label>
-          <button class="editor-icon-btn" title="Pin note" id="pinEditor" type="button"><?= icon('pin',18) ?></button>
-          <button class="editor-icon-btn" title="Labels" id="labelEditor" type="button">#</button>
-          <button class="editor-icon-btn" title="Lock note" id="lockEditor" type="button"><?= icon('lock',18) ?></button>
-          <button class="editor-icon-btn" title="Share note" id="shareEditor" type="button">↗</button>
-          <button class="editor-icon-btn danger-action" title="Delete note" id="deleteEditor" type="button">×</button>
+            <label class="editor-icon-btn" title="Attach images">
+            <span class="matcha-icon matcha-icon--add" aria-hidden="true"></span>
+            <input
+                type="file"
+                id="imageInput"
+                aria-label="Attach images"
+                multiple
+                accept="image/png,image/jpeg,image/gif,image/webp"
+                hidden
+            >
+            </label>
+          <button class="editor-icon-btn" title="Pin note" aria-label="Toggle note pin" id="pinEditor" type="button"><?= icon('pin',18) ?></button>
+          <button class="editor-icon-btn" title="Labels" aria-label="Labels for this note" id="labelEditor" type="button">#</button>
+          <button class="editor-icon-btn" title="Lock note" aria-label="Note password settings" id="lockEditor" type="button"><?= icon('lock',18) ?></button>
+          <button class="editor-icon-btn" title="Share note" aria-label="Share note" id="shareEditor" type="button">↗</button>
+          <button class="editor-icon-btn danger-action" title="Delete note" aria-label="Delete note" id="deleteEditor" type="button">×</button>
         </div>
         <span id="noteUpdated" class="editor-timestamp"></span>
     </div>
@@ -73,5 +89,9 @@ app_shell_start($u, $shared ? 'shared' : 'notes', $shared ? 'Shared notes' : 'My
 <div class="toast" id="toast" aria-live="polite"></div>
 <script src="/assets/js/offline-store.js" defer></script>
 <script src="/assets/js/notes.js" defer></script>
+<?php if (!$shared): ?>
+<script src="/assets/js/workspace-lake.js?v=1" defer></script>
+<?php endif; ?>
+<script src="/assets/js/matcha-icons.js?v=1" defer></script>
 <?php app_shell_end(); ?>
 
