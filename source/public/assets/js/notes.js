@@ -814,16 +814,23 @@
       const data=await request('share_list',{id:note.id},'GET');
       if(state.note!==note)return;
       const rows=data.shares.map(s=>`<div class="manage-share-row"><div><strong>${esc(s.display_name)}</strong><small>${esc(s.email)} · ${esc(formatDate(s.created_at))}</small></div><div><select data-share-permission="${s.id}"><option value="view" ${s.permission==='view'?'selected':''}>Can view</option><option value="edit" ${s.permission==='edit'?'selected':''}>Can edit</option></select><button type="button" data-share-revoke="${s.id}" title="Remove access">×</button></div></div>`).join('');
-      openDialog('Share this note',dialogForm(`<p>Only registered users can open shared notes. You can change or remove access anytime.</p><div class="share-rows">${rows||'<p>Not shared with anyone yet.</p>'}</div><label>Email addresses<input type="email" name="emails" multiple required><small>Separate multiple addresses with commas.</small></label><label>Permission<select name="permission"><option value="view">Can view</option><option value="edit">Can edit</option></select></label>`,'Share note'),async form=>{
+      openDialog('Share this note',dialogForm(`<p>Recipients must have an account here. They can open the note from Shared notes.</p><div class="share-rows">${rows||'<p>Not shared with anyone yet.</p>'}</div><label>Email addresses<input type="email" name="emails" multiple required aria-describedby="shareEmailHint shareError"><small id="shareEmailHint">Separate multiple addresses with commas.</small></label><label>Permission<select name="permission"><option value="view">Can view</option><option value="edit">Can edit</option></select></label><div id="shareError" class="form-alert" role="alert" hidden></div>`,'Share note'),async form=>{
         const submit=form.querySelector('[type="submit"]');
         if(state.note!==note||submit.disabled)return;
+        const feedback=form.querySelector('#shareError');
+        feedback.hidden=true;
         submit.disabled=true;
         try{
           const result=await request('share_add',{id:note.id,emails:field(form,'emails'),permission:field(form,'permission')});
           await loadNotes();
           if(!modal.hidden&&form.isConnected)await showShares();
           showToast(`Shared with ${result.count} ${result.count===1?'person':'people'}.`);
-        }catch(e){showToast(e.message);}
+        }catch(e){
+          if(!modal.hidden&&form.isConnected){
+            feedback.textContent=e.message;
+            feedback.hidden=false;
+          }
+        }
         finally{submit.disabled=false;}
       });
     }catch(e){showToast(e.message);}
@@ -843,16 +850,44 @@
     catch(err){showToast(err.message);}
   });
 
+  const notificationBanner=$('notifications');
+  let notificationSnapshot='';
+  let checkingNotifications=false;
+  let notificationRevision=0;
+
   async function notificationCheck(){
+    if(checkingNotifications||!canReachApi()||document.hidden)return;
+    checkingNotifications=true;
+    const revision=notificationRevision;
     try{
-      const data=await request('notifications',{},'GET');
-      if(!data.notifications.length)return;
-      const holder=$('notifications');
+      const {notifications}=await request('notifications',{},'GET');
+      if(revision!==notificationRevision)return;
+      const snapshot=notifications.map(item=>item.id).join(',');
+      if(snapshot===notificationSnapshot)return;
+      notificationSnapshot=snapshot;
+      if(!notifications.length){
+        notificationBanner.hidden=true;
+        return;
+      }
       const sharedLink=view==='shared'?'':'<a class="text-button" href="/?view=shared">Open shared notes</a>';
-      holder.hidden=false;holder.innerHTML=`<span aria-hidden="true">●</span><span>${esc(data.notifications[0].message)} ${data.notifications.length>1?'('+data.notifications.length+' notifications)':''}</span>${sharedLink}<button type="button" id="markNotifications">Got it</button>`;
-      $('markNotifications').addEventListener('click',async()=>{await request('notifications_read');holder.hidden=true;});
+      notificationBanner.innerHTML=`<span aria-hidden="true">●</span><span role="status">${esc(notifications[0].message)} ${notifications.length>1?'('+notifications.length+' notifications)':''}</span>${sharedLink}<button type="button" id="markNotifications">Got it</button>`;
+      notificationBanner.hidden=false;
+      if(view==='shared')loadNotes();
     }catch(_){}
+    finally{checkingNotifications=false;}
   }
+  notificationBanner.addEventListener('click',async event=>{
+    const button=event.target.closest('#markNotifications');
+    if(!button||button.disabled)return;
+    button.disabled=true;
+    try{
+      await request('notifications_read');
+      notificationRevision++;
+      notificationSnapshot='';
+      notificationBanner.hidden=true;
+    }catch(error){showToast(error.message);}
+    finally{button.disabled=false;}
+  });
   function setProjectedValue(field,value,previous,next){
     if(field.value===value)return;
     const positionInNote=position=>{
@@ -1155,9 +1190,16 @@
   window.addEventListener('online',reconnectOnline);
   window.addEventListener('offline',unavailableError);
   loadLabels(); loadNotes();notificationCheck();
+  document.addEventListener('visibilitychange',notificationCheck);
+  window.setInterval(notificationCheck,10000);
   refreshOfflineList(view==='mine'?'shared':'mine').catch(()=>{});
   if(navigator.onLine)syncDrafts().catch(()=>{});
 })();
+
+
+
+
+
 
 
 
