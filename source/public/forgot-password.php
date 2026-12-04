@@ -1,31 +1,95 @@
 <?php
 require dirname(__DIR__) . '/app/bootstrap.php';
-$success = false; $error = null;
+require dirname(__DIR__) . '/app/auth-book.php';
+
+if (user()) redirect('index.php');
+
+$error = null;
+$email = '';
+
 if (is_post()) {
     validate_csrf();
     $email = strtolower(post_string('email'));
-    if (!filter_var($email, FILTER_VALIDATE_EMAIL)) $error = 'Please enter a valid email address.';
-    else {
-        $q = db()->prepare('SELECT id,display_name,email FROM users WHERE email=?');
-        $q->execute([$email]);
-        $u = $q->fetch();
-        if ($u) {
-            $token = new_token((int)$u['id'], 'password_reset_tokens', 30);
-            send_link_email($u['email'], $u['display_name'], 'reset', absolute_url('reset-password.php', $token));
+    $pass = (string)($_POST['password'] ?? '');
+
+    $q = db()->prepare('SELECT id,password_hash FROM users WHERE email=? LIMIT 1');
+    $q->execute([$email]);
+    $row = $q->fetch();
+
+    $key = 'failed_login_' . hash('sha256', $email);
+    if (($_SESSION[$key]['at'] ?? 0) > time() - 900 && ($_SESSION[$key]['count'] ?? 0) >= 8) {
+        $error = 'Too many attempts. Please try again later.';
+    } elseif ($row && password_verify($pass, $row['password_hash'])) {
+        unset($_SESSION[$key]);
+        login_user((int)$row['id']);
+        redirect('index.php');
+    } else {
+        if (($_SESSION[$key]['at'] ?? 0) < time() - 900) {
+            $_SESSION[$key] = ['at' => time(), 'count' => 0];
         }
-        $success = true;
+        $_SESSION[$key]['count']++;
+        $error = 'Invalid email or password.';
     }
 }
-auth_start('Forgot password?', 'No worries. We’ll help you get back in.');
+
+auth_book_start('Welcome back', 'Sign in to your account to continue.', true);
 error_box($error);
-if ($success): ?>
-    <div class="gentle-message">If an account exists for that email, a reset link has been prepared. <?= is_local_mail_preview() ? 'Open the test inbox below to reset your password.' : 'Please check your inbox.' ?></div>
-    <?php if (is_local_mail_preview()): ?><a class="btn btn-soft btn-block" href="/dev-inbox.php">Open test inbox <span>↗</span></a><?php endif; ?>
-    <a class="btn btn-primary btn-block" href="/login.php">Back to log in</a>
-<?php else: ?>
-<form method="post" class="form-stack"><?= csrf_field() ?>
-    <label>Email address <input name="email" type="email" autocomplete="email" required placeholder="you@example.com"></label>
-    <button class="btn btn-primary btn-block" type="submit">Send reset link <span>↗</span></button>
+
+if (isset($_GET['reset'])) {
+    echo '<div class="gentle-message">Password updated. Please log in with your new password.</div>';
+}
+?>
+
+<form method="post" class="form-stack">
+    <?= csrf_field() ?>
+
+    <label>
+        Email address
+        <input
+            type="email"
+            name="email"
+            autocomplete="email"
+            value="<?= e($email) ?>"
+            required
+            placeholder="you@example.com"
+        >
+    </label>
+
+    <div class="login-password-field">
+        <label for="login-password">Password</label>
+        <div class="login-password-control">
+            <input
+                id="login-password"
+                type="password"
+                name="password"
+                autocomplete="current-password"
+                required
+                placeholder="Your password"
+            >
+            <button
+                class="login-password-toggle"
+                type="button"
+                aria-controls="login-password"
+                aria-label="Show password"
+                title="Show password"
+                hidden
+            >
+                <span class="login-flashlight-image" aria-hidden="true"></span>
+            </button>
+        </div>
+    </div>
+
+    <button type="submit" class="btn btn-primary btn-block">
+        Log in <span aria-hidden="true">↗</span>
+    </button>
+
+    <div class="align-right">
+        <a class="minor-link" href="/forgot-password.php">Forgot password?</a>
+    </div>
 </form>
-<p class="form-bottom"><a href="/login.php">← Back to log in</a></p>
-<?php endif; auth_end(); ?>
+
+<p class="form-bottom">
+    New around here? <a class="login-register-link" href="/register.php">Create an account</a>
+</p>
+
+<?php auth_book_end(); ?>

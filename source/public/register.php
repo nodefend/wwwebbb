@@ -1,5 +1,7 @@
 <?php
 require dirname(__DIR__) . '/app/bootstrap.php';
+require dirname(__DIR__) . '/app/auth-book.php';
+
 if (user()) redirect('index.php');
 $error = null; $name = ''; $email = '';
 if (is_post()) {
@@ -39,7 +41,8 @@ if (is_post()) {
         }
     }
 }
-auth_start('Create an account', 'Enter your details to create an account.');
+
+auth_book_start('Create an account', 'Enter your details to create an account.');
 error_box($error);
 ?>
 <form method="post" class="form-stack">
@@ -48,7 +51,7 @@ error_box($error);
     <label>Email address <input type="email" name="email" autocomplete="email" required value="<?= e($email) ?>" placeholder="you@example.com"></label>
     <label>Password <input type="password" name="password" minlength="8" maxlength="72" autocomplete="new-password" required placeholder="At least 8 characters"></label>
     <label>Confirm password <input type="password" name="confirm_password" minlength="8" maxlength="72" autocomplete="new-password" required placeholder="Enter your password again"></label>
-    <button type="submit" class="btn btn-primary btn-block">Create account <span>↗</span></button>
+    <button type="submit" class="btn btn-primary btn-block">Create account <span aria-hidden="true">↗</span></button>
 </form>
 <p class="form-bottom">Already have an account? <a href="/login.php">Log in</a></p>
-<?php auth_end(); ?>
+<?php auth_book_end(); ?>
