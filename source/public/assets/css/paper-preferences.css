@@ -263,7 +263,7 @@ html[data-theme="dark"] #paperPreferences {
   content: "";
   position: absolute;
   inset: 0;
-  background: url('../img/leaf-shadow.png') top right / min(80%, 260px) auto no-repeat;
+  background: url('../img/leaf-shadow.png') top right / min(90%, 320px) auto no-repeat;
   opacity: .65;
   pointer-events: none;
 }
@@ -373,6 +373,11 @@ html[data-theme="dark"] #paperPreferences {
 
 #paperPreferences .prefs-preview-note {
   width: min(100%, 440px);
-  aspect-ratio: 15 / 9;
+  aspect-ratio: 11 / 9;
   min-height: min-content;
+}
+#paperPreferences .prefs-preview-note {
+  aspect-ratio: auto;
+  height: auto;
+  min-height: 165px;
 }
