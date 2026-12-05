@@ -27,6 +27,12 @@ NẾP NOTES — FUNCTIONAL ACCEPTANCE CHECKLIST
 25. Layout, controls, errors, focus and feedback remain consistent across pages.
 26. Validate on 390px mobile, 768px tablet and 1440px desktop.
 27. Cached notes display offline and permitted local drafts synchronize after reconnection.
+    Load My notes and Shared notes online, then disconnect. Edit an unlocked
+    note, wait for the local save, and reload while offline. Verify that the
+    draft and shared text appear and locked notes are excluded. Restore the
+    connection and check that the workspace returns and the draft syncs
+    without clicking Retry. Repeat on Shared notes with a temporary HTTP 503
+    and confirm that recovery returns to the shared view.
 28. The entire service is available on the configured public URL during grading.
 
 ADDITIONAL CRITICAL TESTS

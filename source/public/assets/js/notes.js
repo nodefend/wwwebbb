@@ -1392,7 +1392,7 @@
     }
   }
   window.addEventListener('online',reconnectOnline);
-  window.addEventListener('offline',unavailableError);
+  window.addEventListener('offline',loadNotes);
   loadLabels(); loadNotes();notificationCheck();
   document.addEventListener('visibilitychange',notificationCheck);
   window.setInterval(notificationCheck,10000);

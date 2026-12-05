@@ -2,9 +2,31 @@
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Offline · Nếp Notes</title><link rel="stylesheet" href="/assets/css/style.css"></head>
 <body class="offline-page"><main class="offline-wrap"><a class="brand" href="/"><span class="brand-symbol">N</span><span>Nếp Notes</span></a><div class="offline-heading"><span class="eyebrow">OFFLINE MODE</span><h1>Your notes, even offline.</h1><p>These are the notes previously saved on this device. Password-protected notes are not stored offline.</p><button class="btn btn-primary" id="retryButton">Try reconnecting →</button></div><div id="offlineNotes" class="notes-grid"></div><p id="offlineEmpty">No notes available offline yet. Reconnect to load your notes first.</p></main><script src="/assets/js/offline-store.js"></script><script>
 const container=document.getElementById('offlineNotes');
-const user=localStorage.getItem('nep_last_user');
-document.getElementById('retryButton').addEventListener('click',()=>location.assign('/'));
+const retryButton=document.getElementById('retryButton');
+const currentUrl=new URL(location.href);
+const workspacePath=currentUrl.pathname==='/'||currentUrl.pathname==='/index.php';
+const workspace=workspacePath?currentUrl.pathname+currentUrl.search:'/';
+let reconnecting=false;
+async function reconnect(){
+ if(!navigator.onLine||reconnecting)return;
+ reconnecting=true;
+ try{
+  // Check the workspace without loading the fallback again during an outage.
+  const response=await fetch(workspace,{cache:'no-store',signal:AbortSignal.timeout?.(8000)});
+  if(response.ok){
+   clearInterval(retryTimer);
+   if(currentUrl.pathname==='/offline.html')location.replace('/');
+   else location.reload();
+   return;
+  }
+ }catch(_){}
+ reconnecting=false;
+}
+retryButton.addEventListener('click',reconnect);
+window.addEventListener('online',reconnect);
+const retryTimer=setInterval(reconnect,5000);
 (async()=>{
+ const user=localStorage.getItem('nep_last_user');
  if(!user||!window.OfflineNotes)return;
  const lists=await Promise.all(['mine','shared'].map(view=>OfflineNotes.withDrafts(user,view)));
  const notes=lists.flat();
