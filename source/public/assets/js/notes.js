@@ -382,7 +382,7 @@
     (note.images||[]).forEach(addImage);
     $('noteUpdated').textContent=note.id?'Updated '+formatDate(note.updated_at):'New note';
     $('editorHeading').textContent=note.permission==='view'?'VIEW ONLY':'YOUR NOTE';
-    $('imageInput').parentElement.hidden=note.permission==='view';
+    $('attachImages').hidden=note.permission==='view';
     ['pinEditor','labelEditor','lockEditor','shareEditor','deleteEditor'].forEach(id=>{
       $(id).hidden=note.permission!=='owner';
     });
@@ -812,6 +812,9 @@
   }
   $('deleteEditor').addEventListener('click',()=>{
     if(ensureNote())confirmDelete(state.note);
+  });
+  $('attachImages').addEventListener('click',()=>{
+    if(state.note&&state.note.permission!=='view')$('imageInput').click();
   });
   $('imageInput').addEventListener('change',async e=>{
     const files=[...e.target.files];

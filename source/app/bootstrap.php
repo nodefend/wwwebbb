@@ -191,9 +191,8 @@ function ensure_note_color_storage(): void {
         }
     }
 }
-function layout_head(string $title, ?array $currentUser = null): void {
+function layout_head(string $title, ?array $currentUser = null, bool $showFlash = true): void {
     $prefs = $currentUser ? user_prefs((int)$currentUser['id']) : ['theme' => 'light', 'font_size' => 'medium'];
-    $flashMessages = take_flash();
     ?>
 <!doctype html>
 <html lang="en" data-theme="<?= e($prefs['theme']) ?>" data-font="<?= e($prefs['font_size']) ?>">
@@ -211,10 +210,13 @@ function layout_head(string $title, ?array $currentUser = null): void {
     <script src="/assets/js/app.js?v=2" defer></script>
 </head>
 <body>
-<?php foreach ($flashMessages as $message): ?>
-<div class="flash flash-<?= e($message['type']) ?>" role="status"><?= e($message['message']) ?></div>
-<?php endforeach; ?>
 <?php
+    if ($showFlash) render_flash_messages();
+}
+function render_flash_messages(): void {
+    foreach (take_flash() as $message) {
+        echo '<div class="flash flash-' . e($message['type']) . '" role="status">' . e($message['message']) . '</div>';
+    }
 }
 function layout_foot(): void { echo '</body></html>'; }
 function icon(string $name, int $size = 20): string {
@@ -275,11 +277,12 @@ function sidebar(array $u, string $active = 'notes'): void {
 <?php
 }
 function app_shell_start(array $u, string $active, string $title): void {
-    layout_head($title, $u);
-    echo '<link rel="stylesheet" href="/assets/css/workspace-lake.css?v=3">';
+    layout_head($title, $u, showFlash: false);
+    echo '<link rel="stylesheet" href="/assets/css/workspace-lake.css?v=4">';
     echo '<div class="app-shell lake-shell">';
     sidebar($u, $active);
     echo '<main class="main-content"><header class="topbar"><button class="mobile-menu icon-btn" id="mobileMenu" type="button" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">' . icon('menu') . '</button><span class="topbar-copy">Workspace</span><div class="topbar-right"><span class="today-date">' . e(date('l, F j')) . '</span><span class="topbar-dot"></span>' . avatar_markup($u, 'topbar-avatar') . '</div></header>';
+    render_flash_messages();
     if (!$u['email_verified_at']) {
         $localMail = is_local_mail_preview();
         $devLink = $localMail ? '<a class="verify-open-test" href="/dev-inbox.php">Open test inbox ' . icon('arrow-right', 15) . '</a>' : '';
