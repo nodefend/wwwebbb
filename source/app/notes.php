@@ -1,6 +1,13 @@
 <?php
 require_once __DIR__ . '/bootstrap.php';
 
+function send_note_share_email(string $email, string $name, string $sender, string $link): bool {
+    $subject = 'A note was shared with you - Nep Notes';
+    $text = "Hi {$name},\n\n{$sender} shared a note with you on Nếp Notes.\n\n"
+        . "Sign in with this email address to access the note in Shared notes:\n{$link}\n\nNep Notes";
+    return deliver_mail($email, $subject, $text, fn() => MailTemplate::renderShare($name, $sender, $link));
+}
+
 function note_image_limits(): array {
     $bytes = static function (string $setting): int {
         if (!preg_match('/^(\d+)\s*([KMG]?)$/i', trim((string)ini_get($setting)), $parts)) return 0;

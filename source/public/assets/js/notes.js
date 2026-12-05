@@ -950,7 +950,11 @@
           const result=await request('share_add',{id:note.id,emails:field(form,'emails'),permission:field(form,'permission')});
           await loadNotes();
           if(!modal.hidden&&form.isConnected)await showShares();
-          showToast(`Shared with ${result.count} ${result.count===1?'person':'people'}.`);
+          const shared=`Shared with ${result.count} ${result.count===1?'person':'people'}.`;
+          const mailWarning=result.email_failed
+            ? ` Email notification failed for ${result.email_failed} ${result.email_failed===1?'recipient':'recipients'}.`
+            : '';
+          showToast(shared+mailWarning);
         }catch(e){
           if(!modal.hidden&&form.isConnected){
             feedback.textContent=e.message;

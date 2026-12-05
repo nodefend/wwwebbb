@@ -10,6 +10,22 @@ final class MailTemplate {
             : 'Use the button below to choose a new password for your account.';
         $action = $isActivation ? 'Verify email' : 'Reset password';
         $expiry = $isActivation ? 'This link expires in 24 hours.' : 'This link expires in 30 minutes.';
+        return self::layout($name, $title, $subtitle, $action, $link, $expiry . ' If you did not request this, you can ignore this email.');
+    }
+
+    public static function renderShare(string $name, string $sender, string $link): string {
+        $sender = htmlspecialchars($sender, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
+        return self::layout(
+            $name,
+            'A note was shared with you',
+            $sender . ' shared a note with you on Nếp Notes.',
+            'Open shared notes',
+            $link,
+            'Sign in with this email address to access the note in Shared notes.'
+        );
+    }
+
+    private static function layout(string $name, string $title, string $subtitle, string $action, string $link, string $footer): string {
         $name = htmlspecialchars($name, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         $safeLink = htmlspecialchars($link, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');
         return '<!doctype html><html lang="en"><head><meta charset="UTF-8"><meta name="viewport" content="width=device-width,initial-scale=1"></head>'
@@ -23,7 +39,7 @@ final class MailTemplate {
             . '<table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td bgcolor="#243041" style="border-radius:7px">'
             . '<a href="' . $safeLink . '" style="display:inline-block;color:#fff;text-decoration:none;font-size:15px;font-weight:bold;padding:15px 24px">' . $action . '</a>'
             . '</td></tr></table>'
-            . '<p style="font-size:13px;color:#677384;line-height:1.6;margin:28px 0 8px">' . $expiry . ' If you did not request this, you can ignore this email.</p>'
+            . '<p style="font-size:13px;color:#677384;line-height:1.6;margin:28px 0 8px">' . $footer . '</p>'
             . '<p style="font-size:12px;color:#687789;line-height:1.6;margin:18px 0 5px">If the button does not work, copy this link into your browser:</p>'
             . '<p style="overflow-wrap:anywhere;word-break:break-word;font-size:12px;line-height:1.6;margin:0;color:#536171"><a style="color:#32435c" href="' . $safeLink . '">' . $safeLink . '</a></p>'
             . '</td></tr></table><p style="text-align:center;margin:21px auto;font-size:12px;color:#83909e">Nếp Notes · Your personal workspace</p></body></html>';

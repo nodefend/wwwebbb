@@ -134,6 +134,11 @@ B. Xác minh bằng email thật qua Gmail SMTP
    Mở thư Verify your email, bấm link và tải lại trang ghi chú nếu cần.
    Sau đó đăng xuất, dùng Forgot password? và mở thư Reset your password.
 
+   Để thử email chia sẻ, chia sẻ ghi chú với một tài khoản khác đã đăng ký.
+   Người nhận nhận thư “A note was shared with you - Nep Notes” kèm liên kết
+   Shared notes. Khi SMTP báo lỗi, quyền chia sẻ và thông báo trong ứng dụng
+   vẫn được lưu. Giao diện báo những email không gửi được.
+
    Kết quả mong đợi — cảnh báo xác minh biến mất sau khi mở link kích hoạt.
    Đặt lại mật khẩu xong, website yêu cầu tự đăng nhập bằng mật khẩu mới.
    APP_URL mặc định localhost chỉ mở được trên máy đang chạy Docker.

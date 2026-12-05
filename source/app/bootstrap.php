@@ -307,12 +307,16 @@ function send_link_email(string $email, string $name, string $purpose, ?string $
     $subject = $purpose === 'activate' ? 'Verify your email - Nep Notes' : 'Reset your password - Nep Notes';
     $message = $purpose === 'activate' ? 'Please verify your email to complete the setup.' : 'You requested a password reset.';
     $text = "Hi {$name},\n\n{$message}\n\n{$link}\n\nIf you did not request this, ignore the email.\n\nNep Notes";
+    return deliver_mail($email, $subject, $text, fn() => MailTemplate::render($name, $purpose, $link));
+}
+
+function deliver_mail(string $email, string $subject, string $text, callable $renderHtml): bool {
     $mode = strtolower((string)env_value('MAIL_DRIVER', 'log'));
     if ($mode === 'log') {
+        if (!is_local_mail_preview()) return false;
         $folder = ROOT . '/storage/mail';
         if (!is_dir($folder) && !mkdir($folder, 0700, true) && !is_dir($folder)) return false;
         $file = $folder . '/' . date('Ymd_His') . '_' . bin2hex(random_bytes(4)) . '.txt';
-        if (!is_local_mail_preview()) return false;
         $saved = file_put_contents($file, "TO: {$email}\nSUBJECT: {$subject}\n\n{$text}\n", LOCK_EX);
         if ($saved !== false) {
             @chmod($file, 0600);
@@ -326,24 +330,25 @@ function send_link_email(string $email, string $name, string $purpose, ?string $
         try {
             require_once ROOT . '/app/SmtpMailer.php';
             require_once ROOT . '/app/MailTemplate.php';
-            return SmtpMailer::send($email, $subject, $text, MailTemplate::render($name, $purpose, $link));
+            return SmtpMailer::send($email, $subject, $text, $renderHtml());
         } catch (Throwable $e) {
             error_log('SMTP mail error: ' . $e->getMessage());
         }
     }
     return false;
 }
-function absolute_url(string $file, string $token): ?string {
+function absolute_url(string $path, ?string $token = null): ?string {
     $base = rtrim(trim((string)env_value('APP_URL', '')), '/');
     $parts = parse_url($base);
     if (!filter_var($base, FILTER_VALIDATE_URL) || !$parts ||
         !in_array(strtolower($parts['scheme'] ?? ''), ['http', 'https'], true) ||
         empty($parts['host']) || isset($parts['user']) || isset($parts['pass']) ||
         isset($parts['query']) || isset($parts['fragment']) || !empty($parts['path'])) {
-        error_log('APP_URL must be an HTTP or HTTPS origin for account email links.');
+        error_log('APP_URL must be an HTTP or HTTPS origin for email links.');
         return null;
     }
-    return $base . url($file) . '?token=' . urlencode($token);
+    $link = $base . url($path);
+    return $token === null ? $link : $link . '?token=' . urlencode($token);
 }
 function auth_start(string $title, string $subtitle): void {
     layout_head($title);

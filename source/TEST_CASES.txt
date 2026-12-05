@@ -23,6 +23,10 @@ NẾP NOTES — FUNCTIONAL ACCEPTANCE CHECKLIST
 21. A note password can be enabled and disabled with the required verification.
 22. Locked notes cannot be read, edited, deleted or previewed without unlocking; password change checks the old value.
 23. Sharing uses registered emails, view/edit rights, multiple recipients, an inbox and access revocation.
+    With SMTP configured, share with two registered recipients and verify
+    each gets a separate email linking to Shared notes. Try a rejected share
+    and confirm no email is sent. If SMTP fails, verify that the share and
+    in-app notification still exist and the sender sees a delivery warning.
 24. Two accounts can see edits after WebSocket messages. Test simultaneous edits and conflict protection.
 25. Layout, controls, errors, focus and feedback remain consistent across pages.
 26. Validate on 390px mobile, 768px tablet and 1440px desktop.

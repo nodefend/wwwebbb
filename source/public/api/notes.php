@@ -273,26 +273,26 @@ case 'share_add':
         explode(',', $addresses)
     ));
 
-    $lookup = db()->prepare('SELECT id FROM users WHERE email=?');
+    $lookup = db()->prepare('SELECT id,email,display_name FROM users WHERE email=?');
     $recipients = [];
     foreach ($emails as $email) {
         if (!filter_var($email, FILTER_VALIDATE_EMAIL)) respond(['error' => 'Enter valid email addresses.'], 422);
         $lookup->execute([$email]);
-        $recipient = (int)$lookup->fetchColumn();
-        if (!$recipient || $recipient === $uid) {
+        $recipient = $lookup->fetch();
+        if (!$recipient || (int)$recipient['id'] === $uid) {
             respond(['error' => 'Each address must belong to another registered user.'], 422);
         }
-        $recipients[$recipient] = $recipient;
+        $recipients[(int)$recipient['id']] = $recipient;
     }
-    sort($recipients);
+    ksort($recipients, SORT_NUMERIC);
     $db = db();
     $share = $db->prepare('INSERT INTO note_shares (note_id,user_id,permission) VALUES (?,?,?)');
     $notify = $db->prepare('INSERT INTO notifications (user_id,message) VALUES (?,?)');
     $db->beginTransaction();
     try {
-        foreach ($recipients as $recipient) {
-            $share->execute([$id, $recipient, $permission]);
-            $notify->execute([$recipient, $u['display_name'] . ' shared a note with you.']);
+        foreach (array_keys($recipients) as $recipientId) {
+            $share->execute([$id, $recipientId, $permission]);
+            $notify->execute([$recipientId, $u['display_name'] . ' shared a note with you.']);
         }
         $db->commit();
     } catch (PDOException $error) {
@@ -304,7 +304,15 @@ case 'share_add':
         respond(['error' => 'Could not share this note. Please try again.'], 500);
     }
     realtime_event(['type' => 'shares_changed', 'note_id' => $id]);
-    respond(['ok' => true, 'count' => count($recipients)]);
+    $link = absolute_url('?view=shared');
+    $sender = $u['display_name'];
+    $emailFailed = 0;
+    foreach ($recipients as $recipient) {
+        if ($link === null || !send_note_share_email($recipient['email'], $recipient['display_name'], $sender, $link)) {
+            $emailFailed++;
+        }
+    }
+    respond(['ok' => true, 'count' => count($recipients), 'email_failed' => $emailFailed]);
 case 'share_update':
 case 'share_revoke':
     must_note($id,$uid,'owner');
