@@ -19,6 +19,7 @@
     }
 
     const toolbar = {
+      attachImages: 'add',
       shareEditor: 'share',
       pinEditor: 'pin',
       lockEditor: 'lock',
@@ -69,5 +70,5 @@
     }).observe(notes, { childList: true });
   }, { once: true });
 
-  sheet.src = '/assets/img/matcha-note-icons.png';
+  sheet.src = '/assets/img/matcha-note-icons.webp';
 })();

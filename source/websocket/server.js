@@ -45,23 +45,23 @@ function sendToRoom(noteId,event){
   }
 }
 
-function canUseDrafts(client) {
-  return client.readyState === 1 && client.canEdit && Date.now() < client.expiresAt;
+function isActiveClient(client) {
+  return client.readyState === 1 && Date.now() < client.expiresAt;
 }
 
-function sendDraftToEditors(sender, event) {
+function broadcastDraft(sender, event) {
   const room = rooms.get(sender.noteId);
   if (!room) return;
   const packet = JSON.stringify({...event, note_id: sender.noteId, editor: sender.editorId, by: sender.viewerId});
   for (const client of room) {
-    if (client !== sender && canUseDrafts(client) && client.bufferedAmount < maxDraftFrame) {
+    if (client !== sender && isActiveClient(client) && client.bufferedAmount < maxDraftFrame) {
       client.send(packet);
     }
   }
 }
 
 function receiveDraft(client, raw, isBinary) {
-  if (isBinary || !canUseDrafts(client)) return;
+  if (isBinary || !client.canEdit || !isActiveClient(client)) return;
   const now = Date.now();
   if (now - client.lastDraft < 40) return;
   client.lastDraft = now;
@@ -76,7 +76,7 @@ function receiveDraft(client, raw, isBinary) {
       typeof change.value !== 'string' || Buffer.byteLength(change.value,'utf8') > maxNoteBytes) return;
 
   client.sentDraft = true;
-  sendDraftToEditors(client, {
+  broadcastDraft(client, {
     type: 'draft', version: draft.version, title: draft.title,
     change: {start: change.start, end: change.end, value: change.value}
   });
@@ -121,7 +121,7 @@ server.on('upgrade',async(req,socket,head)=>{
     ws.on('error',()=>ws.terminate());
     ws.on('close',()=>{
       clearTimeout(renewal);
-      if(ws.sentDraft)sendDraftToEditors(ws,{type:'draft-ended'});
+      if(ws.sentDraft)broadcastDraft(ws,{type:'draft-ended'});
       const room=rooms.get(ws.noteId);if(!room)return;
       room.delete(ws);if(!room.size)rooms.delete(ws.noteId);
     });

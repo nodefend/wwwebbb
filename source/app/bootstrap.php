@@ -276,7 +276,7 @@ function sidebar(array $u, string $active = 'notes'): void {
 }
 function app_shell_start(array $u, string $active, string $title): void {
     layout_head($title, $u);
-    echo '<link rel="stylesheet" href="/assets/css/workspace-lake.css?v=2">';
+    echo '<link rel="stylesheet" href="/assets/css/workspace-lake.css?v=3">';
     echo '<div class="app-shell lake-shell">';
     sidebar($u, $active);
     echo '<main class="main-content"><header class="topbar"><button class="mobile-menu icon-btn" id="mobileMenu" type="button" aria-label="Open menu" aria-controls="sidebar" aria-expanded="false">' . icon('menu') . '</button><span class="topbar-copy">Workspace</span><div class="topbar-right"><span class="today-date">' . e(date('l, F j')) . '</span><span class="topbar-dot"></span>' . avatar_markup($u, 'topbar-avatar') . '</div></header>';

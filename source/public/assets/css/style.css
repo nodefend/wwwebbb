@@ -723,10 +723,6 @@ html[data-theme="dark"] .desk-illustration {
 html[data-theme="dark"] .save-indicator[data-status="saved"] { color: #b3d5a7; }
 
 @media (min-width: 701px) and (max-width: 940px) {
-  .app-shell:has(.note-home) { grid-template-columns: 176px minmax(0, 1fr); }
-  .app-shell:has(.note-home) .sidebar .brand { justify-content: flex-start; padding-left: 8px; }
-  .app-shell:has(.note-home) :is(.sidebar .brand > span:last-child, .sidebar-label, .nav-link span, .sidebar-user-text, .sidebar-user form) { display: initial; }
-  .app-shell:has(.note-home) :is(.nav-link, .sidebar-user) { justify-content: flex-start; }
   .note-home .notebook-toolbar { flex-wrap: wrap; }
   .note-home .search-field { flex-basis: 100%; max-width: none; }
 }

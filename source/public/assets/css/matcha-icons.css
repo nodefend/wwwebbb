@@ -3,7 +3,7 @@
   flex: none;
   block-size: var(--matcha-size, 24px);
   aspect-ratio: var(--matcha-cell-ratio, 1);
-  background-image: url('../img/matcha-note-icons.png');
+  background-image: url('../img/matcha-note-icons.webp');
   background-size: 400% 200%;
   background-position: var(--matcha-x, 0%) var(--matcha-y, 0%);
   background-repeat: no-repeat;

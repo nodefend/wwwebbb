@@ -639,7 +639,7 @@
 }
 /* Thu gọn khung đăng nhập */
 .login-open-book .login-card-slot:has(> .auth-card[data-login-face]) {
-  width: 100%;
+  width: calc(100% - 32px);
   max-width: 440px;
   justify-self: center;
 }

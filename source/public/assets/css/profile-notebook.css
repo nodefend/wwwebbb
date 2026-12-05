@@ -309,7 +309,7 @@ html[data-theme="dark"] #profileNotebook .profile-photo-error {
 #profileNotebook .profile-matcha-lock {
   height: 24px;
   aspect-ratio: var(--profile-lock-ratio, 1);
-  background: url('../img/matcha-note-icons.png') calc(200% / 3) 0% / 400% 200% no-repeat;
+  background: url('../img/matcha-note-icons.webp') calc(200% / 3) 0% / 400% 200% no-repeat;
 }
 
 @media (max-width: 800px) {

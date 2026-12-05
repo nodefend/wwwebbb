@@ -19,7 +19,10 @@
   let dialogOpener=null;
   let draftTimer=0;
   let draftSentAt=-Infinity;
+  let editorDraft=null;
+  let editorHistory=null;
   let liveProjection=null;
+  let editorComposition=null;
   let apiUnavailable=false;
   let apiRetryTimer=0;
   let recovering=null;
@@ -74,7 +77,11 @@
   };
   const formatDate = (date) => date ? new Date(date.replace(' ','T')+'Z').toLocaleDateString(undefined,{month:'short',day:'numeric'}) : '';
   const sharedDate = (date) => date ? new Date(date.replace(' ','T')+'Z').toLocaleString(undefined,{dateStyle:'medium',timeStyle:'short'}) : '';
-  const setSave = (text,mode='') => { $('saveIndicator').textContent=text; $('saveIndicator').dataset.status=mode; };
+  const setSave = (text,mode='') => {
+    const indicator=$('saveIndicator');
+    if(indicator.textContent!==text)indicator.textContent=text;
+    indicator.dataset.status=mode;
+  };
   function previousDiagonal(frontier, diagonal, distance) {
     const insert = diagonal === -distance || (
       diagonal !== distance && frontier.get(diagonal - 1) < frontier.get(diagonal + 1)
@@ -91,7 +98,10 @@
       baseEnd--;
       editedEnd--;
     }
-    const singleEdit = () => [{ start, end: baseEnd, value: edited.slice(start, editedEnd).join('') }];
+    const singleEdit = () => {
+      const value = edited.slice(start, editedEnd);
+      return [{ start, end: baseEnd, value: typeof value === 'string' ? value : value.join('') }];
+    };
     if (start === baseEnd || start === editedEnd) return singleEdit();
 
     // Myers diff finds separate edit ranges while skipping runs of matching characters.
@@ -188,13 +198,10 @@
   }
 
   function rebaseEditor(base, saved) {
-    const titleField = $('editorTitle');
-    const contentField = $('editorContent');
-    const title = mergeText(base.title, titleField.value, saved.title);
-    const content = mergeText(base.content, contentField.value, saved.content);
+    const title = mergeText(base.title, editorDraft.title, saved.title);
+    const content = mergeText(base.content, editorDraft.content, saved.content);
     if (title === null || content === null) return false;
-    if (titleField.value !== title) titleField.value = title;
-    if (contentField.value !== content) contentField.value = content;
+    editorDraft={title,content};
     return true;
   }
 
@@ -366,9 +373,8 @@
 
   function displayEditor(note, opener){
     editorOpener=opener;
-    liveProjection=null;
     state.note=note; state.dirty=false; state.changes=0;
-    $('editorTitle').value=note.title||''; $('editorContent').value=note.content||'';
+    resetEditorDraft(note);
     $('editorTitle').readOnly=note.permission==='view'; $('editorContent').readOnly=note.permission==='view';
     $('editorTitle').classList.toggle('read-only',note.permission==='view');
     $('editorContent').classList.toggle('read-only',note.permission==='view');
@@ -431,19 +437,113 @@
       }
     }
   }
-  function editChanged(){
-    if(!state.note||state.note.permission==='view')return;
-    state.changes++;state.dirty=true;setSave('Writing...','saving');
+  function scheduleEditorSave(){
+    if($('saveIndicator').dataset.status!=='live')setSave('Writing...','saving');
     clearTimeout(state.timer);state.timer=setTimeout(saveNow,550);
     publishDraft();
   }
-  $('editorTitle').addEventListener('input',editChanged);
-  $('editorContent').addEventListener('input',editChanged);
+  const editorFieldKey=field=>field.id==='editorTitle'?'title':'content';
+  function recordEditorEdit(key,value,inputType){
+    const history=editorHistory[key];
+    history.redo=[];
+    if(inputType==='historyUndo'||inputType==='historyRedo'){
+      history.undo=[];
+      return;
+    }
+    const last=history.undo.at(-1);
+    const time=performance.now();
+    const typing=['insertText','insertCompositionText','deleteContentBackward','deleteContentForward'].includes(inputType);
+    if(typing&&last?.inputType===inputType&&last.after===editorDraft[key]&&time-last.time<500){
+      last.after=value;
+      last.time=time;
+    }else{
+      history.undo.push({before:editorDraft[key],after:value,inputType,time});
+      if(history.undo.length>24)history.undo.shift();
+    }
+  }
+  // Programmatic live updates reset the browser's undo stack for that field.
+  function undoProjectedEdit(event){
+    const key=editorFieldKey(event.target);
+    const history=editorHistory?.[key];
+    if(!history?.projected||editorComposition||event.target.readOnly||event.altKey||
+      !(event.ctrlKey||event.metaKey)||!['z','y'].includes(event.key.toLowerCase()))return;
+    event.preventDefault();
+    const redo=event.shiftKey||event.key.toLowerCase()==='y';
+    const source=redo?history.redo:history.undo;
+    const destination=redo?history.undo:history.redo;
+    const edit=source.at(-1);
+    if(!edit)return;
+    const value=redo?mergeText(edit.before,editorDraft[key],edit.after)
+      :mergeText(edit.after,editorDraft[key],edit.before);
+    if(value===null){showToast('This edit overlaps a collaborator’s saved changes.');return;}
+    destination.push(source.pop());
+    edit.time=-Infinity;
+    editorDraft[key]=value;
+    state.changes++;
+    state.dirty=true;
+    scheduleEditorSave();
+    renderLiveDraft();
+  }
+  function editChanged(event){
+    if(!state.note||state.note.permission==='view')return;
+    const field=event.target;
+    const key=editorFieldKey(field);
+    // Autofill and some browser editing commands do not emit beforeinput.
+    const value=liveProjection
+      ? mergeText(liveProjection[key],field.value,editorDraft[key]) : field.value;
+    if(value===null){
+      renderLiveDraft();
+      showToast('This text is being edited by a collaborator. Try again when their draft has saved.');
+      return;
+    }
+    if(value!==editorDraft[key]){
+      recordEditorEdit(key,value,event.inputType);
+      editorDraft[key]=value;
+      state.changes++;
+      state.dirty=true;
+      if(!editorComposition)scheduleEditorSave();
+    }
+    renderLiveDraft();
+  }
+  function deletesOnlyRemoteText(event){
+    if(!event.cancelable||!event.inputType?.startsWith('delete'))return false;
+    const field=event.target;
+    const draft=editorDraft[editorFieldKey(field)];
+    if(field.value===draft)return false;
+    let {selectionStart:start,selectionEnd:end}=field;
+    if(start===end){
+      if(event.inputType.endsWith('Backward'))start--;
+      if(event.inputType.endsWith('Forward'))end++;
+    }
+    return start<end&&textEdits(field.value,draft).some(edit=>edit.start<=start&&end<=edit.end);
+  }
   for(const field of [$('editorTitle'),$('editorContent')]){
-    field.addEventListener('focus',restoreSavedEditor);
-    field.addEventListener('beforeinput',restoreSavedEditor);
-    field.addEventListener('compositionstart',restoreSavedEditor);
-    field.addEventListener('blur',()=>queueMicrotask(renderLiveDraft));
+    field.addEventListener('input',editChanged);
+    field.addEventListener('keydown',undoProjectedEdit);
+    field.addEventListener('beforeinput',event=>{
+      if(!field.readOnly&&liveProjection){
+        if(deletesOnlyRemoteText(event)){
+          event.preventDefault();
+          return;
+        }
+        restoreLocalEditor();
+        requestAnimationFrame(renderLiveDraft);
+      }
+    });
+    field.addEventListener('compositionstart',()=>{
+      if(field.readOnly||editorComposition||!state.note)return;
+      restoreLocalEditor();
+      clearTimeout(state.timer);
+      let finish;
+      const pending=new Promise(resolve=>{finish=resolve;});
+      editorComposition={pending,finish};
+    });
+    field.addEventListener('compositionend',()=>{
+      if(!editorComposition)return;
+      finishEditorComposition();
+      if(state.note&&state.dirty)scheduleEditorSave();
+      renderLiveDraft();
+    });
   }
   window.addEventListener('beforeunload',event=>{
     if(!state.note||!state.dirty)return;
@@ -452,7 +552,7 @@
   });
   function saveNow(){
     if(state.savePromise)return state.savePromise;
-    if(!state.note||!state.dirty)return;
+    if(!state.note||!state.dirty||editorComposition)return;
     const note=state.note;
     if(note.needsUnlock){requestEditorUnlock(note);return;}
     const currentChanges=state.changes;
@@ -482,7 +582,7 @@
     showToast('Changes saved locally. They will sync when you reconnect.');
   }
   async function saveChanges(note,currentChanges){
-    const payload={title:$('editorTitle').value,content:$('editorContent').value};
+    const payload={...editorDraft};
     try{
       if(draftSync)await draftSync;
       if(state.note!==note)return;
@@ -512,6 +612,7 @@
           const mergedContent=mergeText(note.content,payload.content,latest.content);
           if(mergedTitle===null||mergedContent===null)throw error;
           const merged=await request('save',{id:note.id,version:latest.version,title:mergedTitle,content:mergedContent});
+          await editorComposition?.pending;
           if(state.note!==note)return;
           // Preserve typing that happened while the merge request was in flight.
           if(!rebaseEditor(payload,{title:mergedTitle,content:mergedContent}))throw error;
@@ -521,8 +622,11 @@
         }
       }
       note.title=payload.title;note.content=payload.content;
-      if(state.note===note&&currentChanges===state.changes){state.dirty=false;setSave('All changes saved','saved');}
-      if(state.note===note&&state.dirty)publishDraft();
+      if(state.note===note){
+        if(currentChanges===state.changes){state.dirty=false;setSave('All changes saved','saved');}
+        if(state.dirty)publishDraft();
+        renderLiveDraft();
+      }
       await loadNotes();
     }catch(e){
       if(state.note!==note)return;
@@ -559,13 +663,15 @@
     document.body.classList.remove('modal-open');
     restoreEditorFocus(state.note.id);
     state.note=null;
+    editorDraft=null;
+    editorHistory=null;
   }
   $('closeEditor').addEventListener('click',closeEditor);
   $('editorModal').addEventListener('click',e=>{if(e.target===$('editorModal'))closeEditor();});
 
   const modal=$('dialogModal');
   const editor=$('editorModal');
-  const focusable='button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex="0"]';
+  const focusable='button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), a[href], summary, [tabindex="0"]';
   function restoreEditorFocus(id){
     const opener=editorOpener?.isConnected?editorOpener:document.querySelector(`[data-note-id="${id}"]`);
     (opener||$('newNoteBtn')||$('searchNotes')).focus();
@@ -908,50 +1014,113 @@
     }catch(error){showToast(error.message);}
     finally{button.disabled=false;}
   });
-  function setProjectedValue(field,value,previous,next){
+  function setProjectedValue(field,value){
     if(field.value===value)return;
-    const positionInNote=position=>{
-      if(previous&&position>previous.start){
-        const end=previous.start+previous.value.length;
-        position=position>=end?position+previous.end-end:previous.start;
-      }
-      if(next&&position>next.start){
-        position=position>=next.end?position+next.value.length-(next.end-next.start):next.start;
-      }
-      return position;
-    };
     const focused=document.activeElement===field;
-    const start=focused?positionInNote(field.selectionStart):0;
-    const end=focused?positionInNote(field.selectionEnd):0;
-    const scrollTop=field.scrollTop;
+    const edits=focused?textEdits(field.value,value):[];
+    const mapPosition=position=>{
+      let offset=0;
+      for(const edit of edits){
+        if(position<=edit.start)break;
+        if(position<edit.end)return edit.start+offset;
+        offset+=edit.value.length-(edit.end-edit.start);
+      }
+      return position+offset;
+    };
+    const {selectionStart,selectionEnd,selectionDirection,scrollTop,scrollLeft}=field;
     field.value=value;
-    if(focused)field.setSelectionRange(start,end);
+    if(focused)field.setSelectionRange(mapPosition(selectionStart),mapPosition(selectionEnd),selectionDirection);
     field.scrollTop=scrollTop;
+    field.scrollLeft=scrollLeft;
   }
-  function restoreSavedEditor(){
-    if(!liveProjection||!state.note)return;
-    setProjectedValue($('editorTitle'),state.note.title,liveProjection.title,null);
-    setProjectedValue($('editorContent'),state.note.content,liveProjection.change,null);
+  function showEditorText(text){
+    setProjectedValue($('editorTitle'),text.title);
+    setProjectedValue($('editorContent'),text.content);
+  }
+  function finishEditorComposition(){
+    editorComposition?.finish();
+    editorComposition=null;
+  }
+  function resetEditorDraft(note){
+    finishEditorComposition();
     liveProjection=null;
-    if($('saveIndicator').dataset.status==='live')setSave('All changes saved','saved');
+    showLiveConflict(null);
+    $('editorTitle').value=note.title||'';
+    $('editorContent').value=note.content||'';
+    editorDraft={title:$('editorTitle').value,content:$('editorContent').value};
+    editorHistory={title:{undo:[],redo:[],projected:false},content:{undo:[],redo:[],projected:false}};
+  }
+  function restoreLocalEditor(){
+    showEditorText(editorDraft);
+    liveProjection=null;
+  }
+  function clearLiveDraft(){
+    if(!state.note||editorComposition)return;
+    restoreLocalEditor();
+    showLiveConflict(null);
+    if($('saveIndicator').dataset.status==='live'){
+      if(state.dirty)setSave('Writing...','saving');
+      else setSave('All changes saved','saved');
+    }
+  }
+  function showLiveConflict(fields){
+    let panel=$('liveDraftConflict');
+    if(!fields){
+      if(panel){
+        panel.hidden=true;
+        panel.querySelector('textarea').value='';
+      }
+      return;
+    }
+    if(!panel){
+      panel=document.createElement('details');
+      panel.id='liveDraftConflict';
+      const heading=document.createElement('summary');
+      heading.textContent='Collaborator’s overlapping draft';
+      const preview=document.createElement('textarea');
+      preview.readOnly=true;
+      preview.rows=3;
+      preview.className='editor-content';
+      preview.style.minHeight='0';
+      preview.setAttribute('aria-label','Collaborator’s overlapping draft');
+      panel.append(heading,preview);
+      $('editorContent').after(panel);
+    }
+    if(panel.hidden||!panel.querySelector('textarea').value)panel.open=true;
+    panel.hidden=false;
+    const preview=panel.querySelector('textarea');
+    const text=fields.join('\n\n');
+    if(preview.value!==text)preview.value=text;
   }
   function renderLiveDraft(){
     const note=state.note;
-    if(!note||state.dirty||note.pendingSync||note.needsUnlock||note.permission==='view')return;
-    const title=$('editorTitle');
-    const content=$('editorContent');
+    if(!note||editorComposition)return;
+    for(const [id,draft] of liveDrafts){
+      if(draft.version<note.version)liveDrafts.delete(id);
+    }
     const draft=[...liveDrafts.values()].reverse().find(item=>item.version===note.version&&item.change);
     const base=note.content.replace(/\r\n?/g,'\n');
-    if(!draft||draft.change.end>base.length){
-      restoreSavedEditor();
+    if(note.pendingSync||note.needsUnlock||!draft||draft.change.end>base.length){
+      clearLiveDraft();
       return;
     }
     const {start,end,value}=draft.change;
-    const titleChange=liveChange(note.title,draft.title);
-    setProjectedValue(title,draft.title,liveProjection?.title,titleChange);
-    setProjectedValue(content,base.slice(0,start)+value+base.slice(end),liveProjection?.change,draft.change);
-    liveProjection={title:titleChange,change:draft.change};
-    setSave('Live update','live');
+    const remoteContent=base.slice(0,start)+value+base.slice(end);
+    // Show each merge in the editor while keeping the local draft separate for saves and WebSocket messages.
+    const title=mergeText(note.title,editorDraft.title,draft.title);
+    const content=mergeText(base,editorDraft.content,remoteContent);
+    const projection={title:title??editorDraft.title,content:content??editorDraft.content};
+    if(projection.title!==editorDraft.title)editorHistory.title.projected=true;
+    if(projection.content!==editorDraft.content)editorHistory.content.projected=true;
+    showEditorText(projection);
+    liveProjection=(projection.title!==editorDraft.title||projection.content!==editorDraft.content)?projection:null;
+    const overlapping=[];
+    if(title===null)overlapping.push(`Title: ${draft.title}`);
+    if(content===null)overlapping.push(`Content: ${remoteContent}`);
+    showLiveConflict(overlapping.length?overlapping:null);
+    if($('saveIndicator').dataset.status==='error')return;
+    if(title===null||content===null)setSave('Overlapping edits · your draft is kept','live');
+    else setSave(state.dirty?'Live update · saving your draft':'Live update','live');
   }
   function liveChange(base, content){
     let start=0, baseEnd=base.length, contentEnd=content.length;
@@ -965,7 +1134,7 @@
   function publishDraft(){
     const socket=state.socket;
     const note=state.note;
-    if(!state.dirty||!note?.id||note.needsUnlock||note.pendingSync||note.permission==='view'||
+    if(!state.dirty||editorComposition||!note?.id||note.needsUnlock||note.pendingSync||note.permission==='view'||
         !socket?.canSendDraft||socket.readyState!==WebSocket.OPEN)return;
 
     // Send ordinary typing immediately and batch closely spaced key events.
@@ -980,10 +1149,10 @@
     clearTimeout(draftTimer);
     draftTimer=0;
     if(socket.bufferedAmount>8*1024)return;
-    const content=$('editorContent').value;
+    const {title,content}=editorDraft;
     if(content.length>1024*1024)return;
     socket.send(JSON.stringify({
-      type:'draft',version:note.version,title:$('editorTitle').value,
+      type:'draft',version:note.version,title,
       change:liveChange(note.content.replace(/\r\n?/g,'\n'),content)
     }));
     draftSentAt=performance.now();
@@ -995,7 +1164,7 @@
     draftSentAt=-Infinity;
     liveDrafts.clear();
     savedDraftVersions.clear();
-    restoreSavedEditor();
+    clearLiveDraft();
     ++state.socketAttempt;
     const socket=state.socket;
     state.socket=null;
@@ -1009,6 +1178,11 @@
       disconnectRealtime();
       state.note=null;
       state.dirty=false;
+      editorDraft=null;
+      editorHistory=null;
+      liveProjection=null;
+      finishEditorComposition();
+      showLiveConflict(null);
       $('editorModal').hidden=true;
       $('editorTitle').value='';
       $('editorContent').value='';
@@ -1024,6 +1198,29 @@
     return removed;
   }
   const accessChanged=error=>[401,403,404,423].includes(error.status);
+  async function refreshAfterCollaboratorSave(noteId,current){
+    try{
+      const {note}=await request('read',{id:noteId},'GET');
+      await editorComposition?.pending;
+      await state.savePromise;
+      if(!current()||note.version<=state.note.version||state.note.pendingSync)return;
+      if(!state.dirty){
+        displayRefreshed(note);
+        return;
+      }
+      if(!rebaseEditor(state.note,note)){
+        setSave('Conflict — copy your changes','error');
+        return;
+      }
+      Object.assign(state.note,{title:note.title,content:note.content,version:note.version});
+      publishDraft();
+      renderLiveDraft();
+    }catch(error){
+      if(!current())return;
+      if(error.status===423&&state.dirty)requestEditorUnlock(state.note);
+      else if(accessChanged(error))await invalidateNote(noteId);
+    }
+  }
   async function connectRealtime(noteId,refresh=false){
     disconnectRealtime();
     if(!canReachApi()||state.note?.id!==noteId||state.note.needsUnlock)return;
@@ -1050,7 +1247,7 @@
         if(state.socket!==ws)return;
         state.socket=null;
         liveDrafts.clear();
-        restoreSavedEditor();
+        renderLiveDraft();
         retry(event.code===4000?0:3000);
       };
       ws.onmessage=async e=>{
@@ -1072,23 +1269,8 @@
           if(Number.isInteger(event.version)){
             savedDraftVersions.set(event.by,Math.max(event.version,savedDraftVersions.get(event.by)||0));
           }
-          for(const [id,draft] of liveDrafts){
-            if(draft.by===event.by&&draft.version<(event.version??Infinity))liveDrafts.delete(id);
-          }
-          if(event.by===Number(uid)){renderLiveDraft();return;}
-          if(state.dirty||state.note.pendingSync){
-            if($('saveIndicator').dataset.status!=='error'){
-              setSave('Collaborator updated · draft kept','saving');
-            }
-          }else if(state.note?.id===noteId){
-            try{
-              const res=await request('read',{id:noteId},'GET');
-              if(current()&&!state.dirty&&!state.note.pendingSync&&res.note.version>=state.note.version)displayRefreshed(res.note);
-            }catch(error){
-              if(current()&&error.status===423&&state.dirty)requestEditorUnlock(state.note);
-              else if(current()&&accessChanged(error))await invalidateNote(noteId);
-              else if(current())renderLiveDraft();
-            }
+          if(!state.note.pendingSync&&(event.version??Infinity)>state.note.version){
+            await refreshAfterCollaboratorSave(noteId,current);
           }
         }else if(event.type==='note_access_changed'&&state.dirty&&!state.note.pendingSync){
           await connectRealtime(noteId,true);
@@ -1112,8 +1294,8 @@
     const indicator=$('saveIndicator');
     const message=note.version===state.note.version&&indicator.dataset.status==='saved'
       ? indicator.textContent : 'Updated by collaborator';
-    liveProjection=null;
-    state.note=note;$('editorTitle').value=note.title;$('editorContent').value=note.content;
+    state.note=note;
+    editorDraft={title:note.title,content:note.content.replace(/\r\n?/g,'\n')};
     setSave(message,'saved');
     renderLiveDraft();
     loadNotes();
@@ -1143,12 +1325,14 @@
           saved=await request('save',{id:draft.id,version:latest.version,title,content});
         }
         const removed=await OfflineNotes.completeDraft(uid,draft,{title,content,version:saved.version});
+        await editorComposition?.pending;
         const note=state.note;
         if(removed&&note?.id===draft.id&&note.title===draft.title&&note.content===draft.content){
           note.pendingSync=false;
           if(rebaseEditor(draft,{title,content})){
             Object.assign(note,{title,content,version:saved.version});
             if(!state.dirty)setSave('All changes saved','saved');
+            renderLiveDraft();
           }else{
             setSave('Conflict — copy your changes','error');
             showToast('Your offline draft synced. There are conflicting edits still in the editor.');
@@ -1215,6 +1399,16 @@
   refreshOfflineList(view==='mine'?'shared':'mine').catch(()=>{});
   if(navigator.onLine)syncDrafts().catch(()=>{});
 })();
+
+
+
+
+
+
+
+
+
+
 
 
 

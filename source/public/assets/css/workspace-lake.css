@@ -1,4 +1,4 @@
-/* This stylesheet is loaded on My notes only. */
+/* Shared workspace and note pages. */
 .app-shell.lake-shell {
   --lake-page: #f4f2e8;
   --lake-card: #fffaf0;
@@ -47,7 +47,7 @@ html[data-theme="dark"] .app-shell.lake-shell {
 .app-shell.lake-shell > .sidebar {
   --lake-focus: #ecf4dc;
   background-color: #233b32;
-  background-image: linear-gradient(#233b324d, #233b323d), url('../img/lake-rain-sidebar.png');
+  background-image: linear-gradient(#233b324d, #233b323d), url('../img/lake-rain-sidebar.webp');
   background-position: center, center bottom;
   background-size: cover;
   background-repeat: no-repeat;
@@ -100,14 +100,14 @@ html[data-theme="dark"] .app-shell.lake-shell {
 }
 
 .lake-workspace .desk-header .desk-illustration {
+  --lake-banner-image: url('../img/lake-rain-banner.webp');
   inset: 0;
   z-index: 0;
   background-image:
     linear-gradient(to right, var(--lake-hero) 8%, var(--lake-hero-fade) 32%, transparent 61%),
-    url('../img/lake-rain-banner.png'),
-    url('../img/writing-desk.webp');
-  background-size: 100% 100%, cover, 68% auto;
-  background-position: center, right 67%, right 55%;
+    var(--lake-banner-image);
+  background-size: 100% 100%, cover;
+  background-position: center, right 67%;
   background-repeat: no-repeat;
   mask-image: none;
   mix-blend-mode: normal;
@@ -295,11 +295,16 @@ html[data-theme="dark"] .lake-workspace .desk-header .desk-illustration {
 }
 
 @media (min-width: 701px) and (max-width: 940px) {
+  .app-shell.lake-shell {
+    grid-template-columns: 176px minmax(0, 1fr);
+  }
+
   .app-shell.lake-shell > .sidebar {
     padding-inline: 11px;
   }
 
   .app-shell.lake-shell > .sidebar .brand {
+    justify-content: flex-start;
     gap: 7px;
     padding-inline: 0;
     font-size: 17px;
@@ -310,6 +315,14 @@ html[data-theme="dark"] .lake-workspace .desk-header .desk-illustration {
     width: 28px;
     height: 28px;
   }
+
+  .app-shell.lake-shell > .sidebar :is(.brand > span:last-child, .sidebar-label, .nav-link span, .sidebar-user-text, .sidebar-user form) {
+    display: revert;
+  }
+
+  .app-shell.lake-shell > .sidebar :is(.nav-link, .sidebar-user) {
+    justify-content: flex-start;
+  }
 }
 
 @media (max-width: 940px) {
@@ -319,6 +332,10 @@ html[data-theme="dark"] .lake-workspace .desk-header .desk-illustration {
 }
 
 @media (max-width: 700px) {
+  .app-shell.lake-shell > .sidebar {
+    background-image: linear-gradient(#233b324d, #233b323d), url('../img/lake-rain-sidebar-mobile.webp');
+  }
+
   .lake-workspace .desk-header {
     align-items: flex-start;
     justify-content: center;
@@ -336,12 +353,11 @@ html[data-theme="dark"] .lake-workspace .desk-header .desk-illustration {
   }
 
   .lake-workspace .desk-header .desk-illustration {
+    --lake-banner-image: url('../img/lake-rain-banner-mobile.webp');
     background-image:
       linear-gradient(to right, var(--lake-hero) 7%, var(--lake-hero-fade) 28%, transparent 68%),
-      url('../img/lake-rain-banner.png'),
-      url('../img/writing-desk.webp');
-    background-size: 100% 100%, cover, auto 100%;
-    background-position: center, 80% 63%, right center;
+      var(--lake-banner-image);
+    background-position: center, 80% 63%;
   }
 
   .lake-workspace .toolbar-right {

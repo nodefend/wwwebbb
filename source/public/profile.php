@@ -38,16 +38,16 @@ if (!empty($u['avatar_filename'])) {
 }
 
 $hasProfileLeaf = is_file(__DIR__ . '/assets/img/profile-rain-leaf.png');
-$matchaPath = __DIR__ . '/assets/img/matcha-note-icons.png';
+$matchaPath = __DIR__ . '/assets/img/matcha-note-icons.webp';
 $matchaSize = is_file($matchaPath) ? @getimagesize($matchaPath) : false;
-$lockRatio = $matchaSize && $matchaSize[2] === IMAGETYPE_PNG
+$lockRatio = $matchaSize && $matchaSize[2] === IMAGETYPE_WEBP
     ? $matchaSize[0] / (2 * $matchaSize[1])
     : 0;
 $hasMatchaLock = $lockRatio >= .9 && $lockRatio <= 1.1;
 
 app_shell_start($u, 'profile', 'My profile');
 ?>
-<link rel="stylesheet" href="/assets/css/profile-notebook.css?v=1">
+<link rel="stylesheet" href="/assets/css/profile-notebook.css?v=2">
 
 <div class="page-wrap profile-notebook" id="profileNotebook">
     <header class="profile-notebook-heading">
