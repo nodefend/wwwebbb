@@ -53,6 +53,65 @@ function must_note(int $id, int $uid, string $right = 'view', bool $requireUnloc
     if ($requireUnlock && !is_note_unlocked($n)) respond(['error' => 'This note is locked. Enter the password first.', 'locked' => true], 423);
     return $n;
 }
+
+function lock_note_password_rows(PDO $db, int $id, int $uid): ?string {
+    // Keep the account-before-note order for all password operations.
+    $account = $db->prepare('SELECT id FROM users WHERE id=? FOR UPDATE');
+    $account->execute([$uid]);
+    $account->closeCursor();
+
+    $note = $db->prepare('SELECT locked_hash FROM notes WHERE id=? FOR UPDATE');
+    $note->execute([$id]);
+    $row = $note->fetch();
+    $note->closeCursor();
+    if (!$row) respond(['error' => 'Note not found or access denied.'], 404);
+    return $row['locked_hash'];
+}
+
+// The caller holds the note row lock. Commit failed attempts before returning an error.
+function require_note_password(PDO $db, int $id, int $uid, string $password, string $hash, string $incorrectMessage): void {
+    $maxFailures = 5;
+    $windowSeconds = 900;
+    $lookup = $db->prepare('SELECT failed_attempts, TIMESTAMPDIFF(SECOND, UTC_TIMESTAMP(), expires_at) AS seconds_left
+        FROM note_password_attempts WHERE note_id=? AND user_id=?');
+    $lookup->execute([$id, $uid]);
+    $attempt = $lookup->fetch();
+    $secondsLeft = max(0, (int)($attempt['seconds_left'] ?? 0));
+    $failures = $secondsLeft > 0 ? (int)$attempt['failed_attempts'] : 0;
+
+    if ($failures >= $maxFailures) {
+        $db->commit();
+        note_password_wait($secondsLeft);
+    }
+    if (password_verify($password, $hash)) {
+        if ($attempt) {
+            $db->prepare('DELETE FROM note_password_attempts WHERE note_id=? AND user_id=?')->execute([$id, $uid]);
+        }
+        return;
+    }
+
+    $failures++;
+    $secondsLeft = $failures === 1 || $failures === $maxFailures ? $windowSeconds : $secondsLeft;
+    $save = $db->prepare('INSERT INTO note_password_attempts (note_id, user_id, failed_attempts, expires_at)
+        VALUES (?, ?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? SECOND))
+        ON DUPLICATE KEY UPDATE failed_attempts=?, expires_at=DATE_ADD(UTC_TIMESTAMP(), INTERVAL ? SECOND)');
+    $save->execute([$id, $uid, $failures, $secondsLeft, $failures, $secondsLeft]);
+    $db->commit();
+    if ($failures === $maxFailures) note_password_wait($secondsLeft);
+    respond(['error' => $incorrectMessage], 403);
+}
+
+function note_password_wait(int $seconds): never {
+    $minutes = (int)ceil($seconds / 60);
+    $unit = $minutes === 1 ? 'minute' : 'minutes';
+    header('Retry-After: ' . $seconds);
+    respond([
+        'error' => "Too many incorrect note password attempts. Try again in {$minutes} {$unit}.",
+        'code' => 'note_password_rate_limited',
+        'retry_after' => $seconds,
+    ], 429);
+}
+
 function note_preview(array $n): array {
     $locked = $n['locked_hash'] !== null;
     $open = is_note_unlocked($n);

@@ -27,12 +27,19 @@ CHẠY BẰNG DOCKER COMPOSE V2
 
 VÌ SAO CÓ TỆP TRONG SETUP
 ------------------------
-Mã nguồn, schema gốc và source/compose.yaml được bảo toàn theo yêu cầu
-tích hợp. File SQL upstream có văn bản đường dẫn chen giữa hai khối SQL.
-setup/schema.sql là khối SQL hoàn chỉnh thứ hai với 10 bảng và kiểu
-DATETIME(6) cho pinned_at. Override chỉ gắn bản SQL này vào điểm khởi
-tạo MySQL trên volume mới. Dùng tên dự án Compose mới khi thử lần đầu.
-Với dữ liệu đã có, sao lưu và dùng quy trình migration của nhóm.
+File SQL upstream có văn bản đường dẫn chen giữa hai khối SQL.
+setup/schema.sql chứa schema đầy đủ, gồm kiểu DATETIME(6) cho pinned_at
+và bảng đếm số lần thử mật khẩu ghi chú. Override dùng file này khi
+khởi tạo MySQL trên volume mới.
+
+Với volume MySQL đã có, chạy migration sau từ thư mục source trước khi
+chạy phiên bản mới của app. Migration giữ nguyên ghi chú và mật khẩu.
+
+   docker compose -p nep-notes-503073 --env-file .env.review -f compose.yaml -f ../setup/compose.schema.yaml exec -T db sh -c 'MYSQL_PWD="$MYSQL_PASSWORD" mysql -u"$MYSQL_USER" "$MYSQL_DATABASE"' < database/migrations/002-note-password-attempts.sql
+
+Nếu chạy MySQL ngoài Docker, nhập cùng file migration vào database ứng dụng.
+Mở khóa, đổi và tắt khóa dùng chung bộ đếm theo tài khoản và ghi chú. Nếu
+sai 5 lần trong 15 phút, tài khoản phải chờ 15 phút kể từ lần sai thứ năm.
 
 Nếu máy build dùng proxy TLS của tổ chức, đặt biến NEP_NOTES_PROXY_CA
 thành đường dẫn tới chứng chỉ CA PEM tin cậy và thêm

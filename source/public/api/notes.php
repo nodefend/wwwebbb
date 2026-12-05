@@ -149,22 +149,21 @@ case 'lock':
     if ($mode !== 'disable' && (!valid_password($new) || $new !== $confirm || str_contains($new, "\0"))) {
         respond(['error'=>'Enter the new password twice (8–72 bytes).'], 422);
     }
+    must_note($id, $uid, 'owner', false);
     $db = db();
     $db->beginTransaction();
     try {
-        // Serialize note password changes by owner, including requests from different sessions.
-        $owner = $db->prepare('SELECT id FROM users WHERE id=? FOR UPDATE');
-        $owner->execute([$uid]);
-        $owner->closeCursor();
-
-        $n = must_note($id, $uid, 'owner', false);
-        if ($mode === 'enable' && $n['locked_hash']) {
+        $currentHash = lock_note_password_rows($db, $id, $uid);
+        if ($mode === 'enable' && $currentHash !== null) {
             $db->rollBack();
             respond(['error'=>'Note is already locked.'], 409);
         }
-        if ($mode !== 'enable' && (!$n['locked_hash'] || !password_verify($old, $n['locked_hash']))) {
-            $db->rollBack();
-            respond(['error'=>'Incorrect current note password.'], 403);
+        if ($mode !== 'enable') {
+            if ($currentHash === null) {
+                $db->rollBack();
+                respond(['error'=>'Incorrect current note password.'], 403);
+            }
+            require_note_password($db, $id, $uid, $old, $currentHash, 'Incorrect current note password.');
         }
 
         $hash = null;
@@ -186,6 +185,7 @@ case 'lock':
             $db->rollBack();
             respond(['error'=>'Note not found or access denied.'], 404);
         }
+        $db->prepare('DELETE FROM note_password_attempts WHERE note_id=?')->execute([$id]);
         $db->commit();
     } catch (PDOException $error) {
         if ($db->inTransaction()) $db->rollBack();
@@ -196,10 +196,24 @@ case 'lock':
     realtime_event(['type'=>'note_access_changed','note_id'=>$id]);
     respond(['ok'=>true]);
 case 'unlock':
-    $n = must_note($id,$uid,'view',false);
-    if (!$n['locked_hash']) respond(['ok'=>true]);
-    if (!password_verify((string)($_POST['password'] ?? ''),$n['locked_hash'])) respond(['error'=>'Incorrect note password.'],403);
-    $_SESSION['unlocked_notes'][$id] = ['hash' => hash('sha256',$n['locked_hash']), 'until' => time()+600];
+    must_note($id, $uid, 'view', false);
+    $db = db();
+    $db->beginTransaction();
+    try {
+        $hash = lock_note_password_rows($db, $id, $uid);
+        must_note($id, $uid, 'view', false);
+        if ($hash !== null) {
+            require_note_password($db, $id, $uid, (string)($_POST['password'] ?? ''), $hash, 'Incorrect note password.');
+        }
+        $db->commit();
+    } catch (PDOException $error) {
+        if ($db->inTransaction()) $db->rollBack();
+        error_log('Note unlock: ' . $error->getMessage());
+        respond(['error'=>'Could not unlock the note. Please try again.'], 500);
+    }
+    if ($hash !== null) {
+        $_SESSION['unlocked_notes'][$id] = ['hash' => hash('sha256',$hash), 'until' => time()+600];
+    }
     respond(['ok'=>true]);
 
 case 'images_upload':

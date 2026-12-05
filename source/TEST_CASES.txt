@@ -22,6 +22,11 @@ NẾP NOTES — FUNCTIONAL ACCEPTANCE CHECKLIST
 20. Label filtering works and deleting a label does not delete its notes.
 21. A note password can be enabled and disabled with the required verification.
 22. Locked notes cannot be read, edited, deleted or previewed without unlocking; password change checks the old value.
+    Five incorrect attempts within 15 minutes across unlock, change and
+    disable start a 15-minute cooldown for that account and note. Check
+    HTTP 429 and Retry-After, persistence after signing in again, and access
+    for another authorized account and another note. Verify a successful
+    attempt clears the counter and access resumes after cooldown.
 23. Sharing uses registered emails, view/edit rights, multiple recipients, an inbox and access revocation.
     With SMTP configured, share with two registered recipients and verify
     each gets a separate email linking to Shared notes. Try a rejected share
