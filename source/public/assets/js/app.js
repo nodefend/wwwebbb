@@ -63,18 +63,15 @@
     showColorStatus(preferences?.querySelector('input[name="note_color"]:checked'));
   });
   document.querySelectorAll('form[action="/logout.php"]').forEach(form => {
-    form.addEventListener('submit', async (e) => {
-      e.preventDefault();
-      sessionStorage.removeItem('nep_user');
-      sessionStorage.removeItem('nep_mode');
-      localStorage.removeItem('nep_last_user');
+    form.addEventListener('submit', () => {
       try {
-        await new Promise((resolve) => {
-          const req = indexedDB.deleteDatabase('nep_note_cache');
-          req.onsuccess = resolve; req.onerror = resolve; req.onblocked = resolve;
-        });
+        sessionStorage.removeItem('nep_user');
+        sessionStorage.removeItem('nep_mode');
+        localStorage.removeItem('nep_last_user');
       } catch (_) {}
-      form.submit();
+      try {
+        indexedDB.deleteDatabase('nep_note_cache');
+      } catch (_) {}
     });
   });
   if ('serviceWorker' in navigator && location.protocol !== 'file:') {

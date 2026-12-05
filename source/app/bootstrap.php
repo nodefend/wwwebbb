@@ -208,7 +208,7 @@ function layout_head(string $title, ?array $currentUser = null): void {
     <link rel="manifest" href="/manifest.webmanifest">
     <link rel="apple-touch-icon" href="/assets/img/icon-192.png">
     <link rel="stylesheet" href="/assets/css/style.css">
-    <script src="/assets/js/app.js" defer></script>
+    <script src="/assets/js/app.js?v=2" defer></script>
 </head>
 <body>
 <?php foreach ($flashMessages as $message): ?>
