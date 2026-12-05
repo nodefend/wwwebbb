@@ -1,0 +1,21 @@
+{$SITE_DOMAIN} {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+
+	@images path /assets/img/*
+	header @images Cache-Control "public, max-age=86400"
+
+	handle /realtime/ {
+		rewrite * /
+		reverse_proxy realtime:3001
+	}
+
+	# Chỉ dành cho WebSocket server gọi trong mạng Docker
+	handle /api/ws-authorize.php* {
+		respond 404
+	}
+
+	handle {
+		reverse_proxy app:80
+	}
+}
