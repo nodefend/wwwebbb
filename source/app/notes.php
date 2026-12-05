@@ -112,13 +112,14 @@ function note_password_wait(int $seconds): never {
     ], 429);
 }
 
-function note_preview(array $n): array {
+function note_preview(array $n, bool $includeProtectedContent = false): array {
     $locked = $n['locked_hash'] !== null;
     $open = is_note_unlocked($n);
+    $showContent = !$locked || ($includeProtectedContent && $open);
     return [
         'id' => (int)$n['id'],
-        'title' => $locked && !$open ? 'Locked note' : $n['title'],
-        'content' => $locked && !$open ? '' : $n['content'],
+        'title' => $showContent ? $n['title'] : 'Locked note',
+        'content' => $showContent ? $n['content'] : '',
         'color' => $n['color'],
         'locked' => $locked,
         'unlocked' => $open,
@@ -141,7 +142,7 @@ function get_labels(int $userId, int $noteId): array {
     return $q->fetchAll();
 }
 function note_detail(array $n): array {
-    $output = note_preview($n);
+    $output = note_preview($n, includeProtectedContent: true);
     $q = db()->prepare('SELECT id FROM note_images WHERE note_id=? ORDER BY id');
     $q->execute([$n['id']]);
     $output['images'] = array_map(fn($x) => ['id' => (int)$x['id'], 'url' => '/note-image.php?id=' . $x['id']], $q->fetchAll());

@@ -87,7 +87,7 @@ app_shell_start($u, $shared ? 'shared' : 'notes', $shared ? 'Shared notes' : 'My
 </div>
 <div class="toast" id="toast" aria-live="polite"></div>
 <script src="/assets/js/offline-store.js" defer></script>
-<script src="/assets/js/notes.js?v=5" defer></script>
+<script src="/assets/js/notes.js?v=6" defer></script>
 <?php if (!$shared): ?>
 <script src="/assets/js/workspace-lake.js?v=1" defer></script>
 <?php endif; ?>

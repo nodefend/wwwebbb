@@ -57,7 +57,7 @@ case 'list':
         $preview['labels'] = $labelsByNote[(int)$n['id']] ?? [];
         if (array_diff($selectedLabels, array_column($preview['labels'], 'id'))) continue;
         if ($query !== '') {
-            if (!$preview['unlocked']) continue;
+            if ($preview['locked']) continue;
             $hasText = fn($text) => function_exists('mb_stripos')
                 ? mb_stripos($text, $query, 0, 'UTF-8') !== false
                 : stripos($text, $query) !== false;

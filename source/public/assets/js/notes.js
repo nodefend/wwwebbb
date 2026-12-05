@@ -283,16 +283,17 @@
     $('noMatchingNotes').hidden=!showEmpty||!listedWithFilters;
     state.notes.forEach(note=>{
       const article=document.createElement('article');
-      article.className='note-card note-'+note.color+(note.locked&&!note.unlocked?' locked-card':'');
+      const title=note.locked?'Locked note':note.title||'Untitled';
+      article.className='note-card note-'+note.color+(note.locked?' locked-card':'');
       article.dataset.noteId=note.id;
       article.setAttribute('tabindex','0'); article.setAttribute('role','button');
       const status = [note.pinned && 'Pinned', note.locked && 'Locked',
         (note.share_count > 0 || view === 'shared') && 'Shared'].filter(Boolean);
-      article.setAttribute('aria-label', ['Open ' + (note.title || 'Untitled'), ...status].join(', '));
+      article.setAttribute('aria-label', ['Open ' + title, ...status].join(', '));
       const labelHtml=note.labels.map(l=>`<span class="note-label">${esc(l.name)}</span>`).join('');
       const date=view==='shared'?`Shared ${sharedDate(note.shared_at)}`:formatDate(note.updated_at);
       article.innerHTML=`<div class="card-top"><span class="card-date">${esc(date)}</span><div class="card-indicators">${note.pinned?'<span title="Pinned">'+pinSvg+'</span>':''}${note.locked?'<span title="Locked">'+lockSvg+'</span>':''}${note.share_count>0||view==='shared'?'<span title="Shared">'+shareSvg+'</span>':''}</div></div>
-        <h3>${esc(note.title || 'Untitled')}</h3><p class="card-preview">${esc(note.locked&&!note.unlocked?'This note is protected.':note.content)}</p>
+        <h3>${esc(title)}</h3><p class="card-preview">${esc(note.locked?'This note is protected.':note.content)}</p>
         ${note.image_count?`<div class="image-badge">▧ ${note.image_count} image${note.image_count>1?'s':''}</div>`:''}
         ${labelHtml?`<div class="card-labels">${labelHtml}</div>`:''}
         <div class="card-bottom">${view==='shared'?`<span>From ${esc(note.owner_name)}</span><span>${note.permission==='edit'?'Can edit':'View only'}</span>`:''}<span>Open →</span></div>`;
@@ -422,6 +423,11 @@
       }else if(error.status===401){
         redirectToLogin();
       }else if(error.status===423){
+        const listed=state.notes.find(note=>note.id===id);
+        if(listed&&!listed.locked){
+          Object.assign(listed,{locked:true,unlocked:false,title:'',content:''});
+          renderNotes();
+        }
         await invalidateNote(id,false);
         unlockNote(id,async()=>{
           await loadNotes();
